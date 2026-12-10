@@ -5,12 +5,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import numpy as np
-from rank_bm25 import BM25Okapi
-from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.metrics.pairwise import cosine_similarity
-
 from app.config import settings
+from app.rag.tfidf import compute_bm25_scores, tfidf_cosine_scores, tokenize
 
 
 @dataclass
@@ -23,22 +19,15 @@ class KBPassage:
     tokens: list[str]
 
 
-def _tokenize(text: str) -> list[str]:
-    return re.findall(r"[a-z0-9_]+", text.lower())
-
-
 class HybridKBRetriever:
-    """Combines BM25 lexical matching + vector cosine similarity + phrase rerank, returning citable clause IDs."""
+    """Combines BM25 lexical matching + TF-IDF cosine similarity + phrase rerank, returning citable clause IDs."""
 
     def __init__(self, kb_dir: str | Path | None = None) -> None:
         self.kb_dir = Path(kb_dir or settings.quorum_kb_dir)
         self.passages: list[KBPassage] = []
         self._load_passages()
-
-        corpus_texts = [f"{p.title}\n{p.content}" for p in self.passages]
-        self.bm25 = BM25Okapi([p.tokens for p in self.passages]) if self.passages else None
-        self.vectorizer = TfidfVectorizer(ngram_range=(1, 2), stop_words="english")
-        self.tfidf_matrix = self.vectorizer.fit_transform(corpus_texts) if corpus_texts else None
+        self.corpus_texts = [f"{p.title}\n{p.content}" for p in self.passages]
+        self.corpus_tokens = [p.tokens for p in self.passages]
 
     def _load_passages(self) -> None:
         if not self.kb_dir.exists():
@@ -56,7 +45,7 @@ class HybridKBRetriever:
                 clause_match = re.search(r"`([^`]+)`|^(FAQ-\d+|PROD-[A-Z0-9-]+)", title)
                 clause_id = clause_match.group(1) or clause_match.group(2) if clause_match else f"{md_file.stem}-{idx}"
                 passage_id = f"{md_file.stem}:{idx}"
-                tokens = _tokenize(f"{title} {body}")
+                tokens = tokenize(f"{title} {body}")
                 self.passages.append(
                     KBPassage(
                         passage_id=passage_id,
@@ -69,29 +58,27 @@ class HybridKBRetriever:
                 )
 
     def search(self, query: str, top_k: int = 3) -> list[dict[str, Any]]:
-        if not self.passages or self.bm25 is None or self.tfidf_matrix is None:
+        if not self.passages:
             return []
 
-        q_tokens = _tokenize(query)
-        bm25_scores = np.array(self.bm25.get_scores(q_tokens), dtype=float)
-        if bm25_scores.max() > 0:
-            bm25_scores = bm25_scores / bm25_scores.max()
+        q_tokens = tokenize(query)
+        bm25_raw = compute_bm25_scores(self.corpus_tokens, q_tokens)
+        bm25_max = max(bm25_raw) if bm25_raw else 0.0
+        bm25_norm = [s / bm25_max if bm25_max > 0 else 0.0 for s in bm25_raw]
 
-        q_vec = self.vectorizer.transform([query])
-        vec_scores = cosine_similarity(q_vec, self.tfidf_matrix).flatten()
+        vec_scores = tfidf_cosine_scores(query, self.corpus_texts)
 
-        # Hybrid score + exact keyword rerank boost
-        combined = 0.55 * bm25_scores + 0.45 * vec_scores
         reranked: list[tuple[float, KBPassage]] = []
         q_lower = query.lower()
-        for score, passage in zip(combined, self.passages, strict=True):
+        for b_s, v_s, passage in zip(bm25_norm, vec_scores, self.passages, strict=True):
+            combined = 0.55 * b_s + 0.45 * v_s
             boost = 0.0
             if passage.clause_id.lower() in q_lower:
                 boost += 0.25
             for kw in ("refund", "damaged", "cracked", "laptop", "address", "otp", "lost", "usb-c", "monitor", "headphones"):
                 if kw in q_lower and kw in passage.content.lower():
                     boost += 0.06
-            reranked.append((float(score + boost), passage))
+            reranked.append((float(combined + boost), passage))
 
         reranked.sort(key=lambda x: x[0], reverse=True)
         return [

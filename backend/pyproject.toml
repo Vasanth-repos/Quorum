@@ -4,6 +4,9 @@ version = "1.0.0"
 description = "Quorum Autonomous Support Resolution Agent (GENISYS '27 PS04)"
 requires-python = ">=3.11"
 
+[tool.vercel]
+entrypoint = "app.main:app"
+
 [tool.pytest.ini_options]
 pythonpath = ["."]
 asyncio_mode = "auto"

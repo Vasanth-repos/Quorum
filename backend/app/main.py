@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
@@ -17,12 +18,26 @@ from app.api.websocket import broadcaster
 from app.db.seed import seed_enterprise_data
 from app.db.session import init_db, session_scope
 
+_boot_lock = threading.Lock()
+_bootstrapped = False
+
+
+def ensure_bootstrapped() -> None:
+    global _bootstrapped
+    if _bootstrapped:
+        return
+    with _boot_lock:
+        if _bootstrapped:
+            return
+        init_db()
+        with session_scope() as db:
+            seed_enterprise_data(db)
+        _bootstrapped = True
+
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    init_db()
-    with session_scope() as db:
-        seed_enterprise_data(db)
+    ensure_bootstrapped()
     broadcaster.set_loop(asyncio.get_running_loop())
     yield
 
@@ -33,6 +48,12 @@ app = FastAPI(
     description="PS04 Multi-Agent Support Workforce with Policy-as-Code Gate, MCP Tool Gateway, and Resolution Proof Receipts.",
     lifespan=lifespan,
 )
+
+
+@app.middleware("http")
+async def _ensure_db_middleware(request: Request, call_next):
+    ensure_bootstrapped()
+    return await call_next(request)
 
 app.add_middleware(
     CORSMiddleware,

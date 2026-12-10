@@ -1,0 +1,93 @@
+policy_pack: quorum-demo
+version: "2026.12-demo" # pinned in every decision and receipt
+
+thresholds:
+  auto_replacement_limit_inr: 2000
+  dual_approval_refund_inr: 10000
+  damage_window_days: 7
+  duplicate_window_hours: 48
+  duplicate_similarity_threshold: 0.85
+  max_otp_attempts: 3
+  max_tool_retries: 3
+  max_replans: 2
+
+rules:
+  - id: "4.2-damaged-item-replacement"
+    title: "Damaged or Wrong Item Replacement"
+    clause: "§4.2"
+    applies_to: damaged_or_wrong_item
+    eligible_when:
+      - "identity_verified == true"
+      - "days_since_delivery <= 7"
+      - "order_status in ['delivered', 'partially_delivered']"
+    tier:
+      T1_when: "item_value <= 2000 and facts_degraded == false"
+      T2_otherwise: true
+    action: create_replacement_request
+    description: "Eligible within 7 days of delivery. Auto-replacement (T1) up to ₹2,000 when primary OMS facts are verified; high-value or degraded-fact cases escalate to T2 approval."
+
+  - id: "refund-any-amount"
+    title: "Customer Refund Draft Staging"
+    clause: "§5.1"
+    applies_to: refund_request
+    eligible_when:
+      - "identity_verified == true"
+      - "order_status in ['delivered', 'returned', 'cancelled']"
+    tier:
+      T2_always: true
+      second_approver_when: "amount > 10000"
+    action: stage_refund_draft
+    description: "Refunds are never auto-released by agents. Agents only stage a refund draft (T2). Human release requires a single-use approval token; refunds above ₹10,000 require a second distinct approver."
+
+  - id: "address-change-before-dispatch"
+    title: "Pre-Dispatch Shipping Address Update"
+    clause: "§3.1"
+    applies_to: profile_or_address_update
+    eligible_when:
+      - "identity_verified == true"
+      - "order_status in ['placed', 'packed']"
+    tier:
+      T1_always: true
+    action: update_shipping_address
+    description: "Shipping address updates are permitted automatically (T1) only while the order is placed or packed and not yet dispatched."
+
+  - id: "account-ownership-change"
+    title: "Account Ownership & Security Transfer"
+    clause: "§6.4"
+    applies_to: account_access
+    eligible_when:
+      - "identity_verified == true"
+    tier:
+      T2_always: true
+    action: open_ownership_review
+    description: "Ownership changes or primary contact transfers always require human T2 approval and review."
+
+  - id: "order-tracking-carrier-handoff"
+    title: "Order Tracking & Lost Parcel Carrier Claim"
+    clause: "§2.3"
+    applies_to: order_tracking
+    eligible_when:
+      - "identity_verified == true"
+    tier:
+      T0_when: "carrier_status != 'lost_suspected'"
+      T1_when: "carrier_status == 'lost_suspected'"
+    action_t0: provide_tracking_status
+    action_t1: open_department_handoff
+    handoff_department: "Logistics Ops"
+    sla_hours: 24
+    description: "Provides verified carrier scan updates (T0). Suspected lost parcels open a Logistics Ops sub-ticket with an evidence pack."
+
+  - id: "technical-troubleshooting-triage"
+    title: "Technical Troubleshooting & Hardware Fault Escalation"
+    clause: "§7.2"
+    applies_to: technical_troubleshooting
+    eligible_when:
+      - "identity_verified == true"
+    tier:
+      T0_when: "hardware_fault == false"
+      T1_when: "hardware_fault == true"
+    action_t0: provide_troubleshooting_steps
+    action_t1: open_department_handoff
+    handoff_department: "Tier-2 Engineering"
+    sla_hours: 12
+    description: "Returns documented troubleshooting steps (T0). Confirmed hardware faults open a Tier-2 Engineering sub-ticket."

@@ -5,12 +5,11 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from rapidfuzz import fuzz
-from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.metrics.pairwise import cosine_similarity
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db.models import Customer, Ticket
+from app.rag.tfidf import tfidf_cosine_scores
 from app.services.chaos import chaos_board
 
 
@@ -28,9 +27,7 @@ def compute_text_similarity(text_a: str, text_b: str) -> float:
     if a.lower() == b.lower():
         return 1.0
     try:
-        vec = TfidfVectorizer(ngram_range=(1, 2), stop_words="english")
-        mat = vec.fit_transform([a, b])
-        cos = float(cosine_similarity(mat[0:1], mat[1:2])[0][0])
+        cos = tfidf_cosine_scores(a, [b])[0]
     except Exception:
         cos = 0.0
     fuzzy = fuzz.token_set_ratio(a, b) / 100.0

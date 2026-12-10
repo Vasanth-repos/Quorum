@@ -87,6 +87,7 @@ export default function App() {
 
   useEffect(() => {
     if (!backendConnected) return;
+    if (window.location.hostname.endsWith('.vercel.app')) return;
     const wsUrl = getWsUrl();
     let ws: WebSocket | null = null;
     try {

@@ -62,7 +62,7 @@ class LLMGateway:
         return self._deterministic_classify(subject=subject, raw_text=raw_text, attachments=attachments or [])
 
     def _litellm_classify(self, *, subject: str, raw_text: str) -> ClassificationOutput:
-        import litellm  # lazy import
+        import httpx
 
         safe_subject = redact_pii_text(subject)
         safe_body = redact_pii_text(raw_text)
@@ -74,21 +74,47 @@ class LLMGateway:
             "profile_or_address_update, account_access, technical_troubleshooting, general_inquiry.\n"
             f"Subject: {safe_subject}\nBody: {safe_body}"
         )
-        for model_name in (settings.quorum_worker_model, settings.quorum_fallback_model):
+
+        # Prefer lightweight HTTP calls to keep serverless bundle under Vercel limits; fall back cleanly.
+        if settings.gemini_api_key.strip():
             try:
-                resp = litellm.completion(
-                    model=model_name,
-                    messages=[{"role": "user", "content": prompt}],
-                    response_format={"type": "json_object"},
-                    temperature=0.0,
-                    timeout=15,
+                model_id = settings.quorum_worker_model.split("/", 1)[-1]
+                r = httpx.post(
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{model_id}:generateContent",
+                    params={"key": settings.gemini_api_key.strip()},
+                    json={
+                        "contents": [{"parts": [{"text": prompt}]}],
+                        "generationConfig": {"responseMimeType": "application/json", "temperature": 0.0},
+                    },
+                    timeout=15.0,
                 )
-                content = resp.choices[0].message.content
-                data = json.loads(content)
-                return ClassificationOutput.model_validate(data)
+                r.raise_for_status()
+                text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
+                return ClassificationOutput.model_validate(json.loads(text))
             except Exception:
-                continue
-        raise RuntimeError("All LiteLLM classification models failed")
+                pass
+
+        if settings.openai_api_key.strip():
+            try:
+                model_id = settings.quorum_fallback_model.split("/", 1)[-1]
+                r = httpx.post(
+                    "https://api.openai.com/v1/chat/completions",
+                    headers={"Authorization": f"Bearer {settings.openai_api_key.strip()}"},
+                    json={
+                        "model": model_id,
+                        "messages": [{"role": "user", "content": prompt}],
+                        "response_format": {"type": "json_object"},
+                        "temperature": 0.0,
+                    },
+                    timeout=15.0,
+                )
+                r.raise_for_status()
+                text = r.json()["choices"][0]["message"]["content"]
+                return ClassificationOutput.model_validate(json.loads(text))
+            except Exception:
+                pass
+
+        raise RuntimeError("All live LLM classification providers failed")
 
     def _deterministic_classify(
         self,
