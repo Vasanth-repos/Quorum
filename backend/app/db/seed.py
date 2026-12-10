@@ -1,0 +1,347 @@
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from sqlalchemy.orm import Session
+
+from app.db.models import (
+    BillingInvoice,
+    CarrierShipment,
+    Customer,
+    Order,
+)
+
+
+def seed_enterprise_data(db: Session) -> None:
+    """Seed deterministic simulated CRM, OMS, Billing, and Carrier records."""
+    if db.query(Customer).count() > 0:
+        return
+
+    now = datetime.now(timezone.utc)
+
+    customers = [
+        Customer(
+            customer_id="CUST-101",
+            name="Priya Nair",
+            email="priya.nair@example.com",
+            phone="+91-98401-22310",
+            tier="vip",
+            address="42, Anna Salai, Teynampet, Chennai 600018",
+            payment_last4="8812",
+        ),
+        Customer(
+            customer_id="CUST-102",
+            name="Rohan Mehta",
+            email="rohan.mehta@example.com",
+            phone="+91-98201-55190",
+            tier="standard",
+            address="18, Linking Road, Bandra West, Mumbai 400050",
+            payment_last4="3304",
+        ),
+        Customer(
+            customer_id="CUST-103",
+            name="Ananya Iyer",
+            email="ananya.iyer@example.com",
+            phone="+91-99001-77432",
+            tier="standard",
+            address="74, Indiranagar 100ft Rd, Bengaluru 560038",
+            payment_last4="9156",
+        ),
+        Customer(
+            customer_id="CUST-104",
+            name="Vikram Desai",
+            email="vikram.desai@example.com",
+            phone="+91-98111-64201",
+            tier="vip",
+            address="11, Khan Market, New Delhi 110003",
+            payment_last4="6071",
+        ),
+    ]
+    db.add_all(customers)
+
+    orders = [
+        Order(
+            order_id="#8841",
+            customer_id="CUST-101",
+            sku="LAP-X15-PRO",
+            product_name="ProBook X15 Laptop",
+            item_value=54990.0,
+            currency="INR",
+            status="delivered",
+            shipping_address="42, Anna Salai, Teynampet, Chennai 600018",
+            order_date=now - timedelta(days=4),
+            delivered_at=now - timedelta(days=1),
+        ),
+        Order(
+            order_id="#8842",
+            customer_id="CUST-102",
+            sku="ACC-HUB-7N1",
+            product_name="NovaDock 7-in-1 USB-C Hub",
+            item_value=1499.0,
+            currency="INR",
+            status="delivered",
+            shipping_address="18, Linking Road, Bandra West, Mumbai 400050",
+            order_date=now - timedelta(days=5),
+            delivered_at=now - timedelta(days=2),
+        ),
+        Order(
+            order_id="#8843",
+            customer_id="CUST-103",
+            sku="AUD-ANC-900",
+            product_name="StudioPods ANC Headphones",
+            item_value=4500.0,
+            currency="INR",
+            status="packed",
+            shipping_address="74, Indiranagar 100ft Rd, Bengaluru 560038",
+            order_date=now - timedelta(hours=10),
+            delivered_at=None,
+        ),
+        Order(
+            order_id="#8844",
+            customer_id="CUST-102",
+            sku="AUD-ANC-900",
+            product_name="StudioPods ANC Headphones",
+            item_value=4500.0,
+            currency="INR",
+            status="delivered",
+            shipping_address="18, Linking Road, Bandra West, Mumbai 400050",
+            order_date=now - timedelta(days=6),
+            delivered_at=now - timedelta(days=3),
+        ),
+        Order(
+            order_id="#8845",
+            customer_id="CUST-104",
+            sku="MON-27-4K",
+            product_name="UltraSharp 27-inch 4K Monitor",
+            item_value=18500.0,
+            currency="INR",
+            status="delivered",
+            shipping_address="11, Khan Market, New Delhi 110003",
+            order_date=now - timedelta(days=7),
+            delivered_at=now - timedelta(days=4),
+        ),
+        Order(
+            order_id="#8846",
+            customer_id="CUST-103",
+            sku="LAP-X15-PRO",
+            product_name="ProBook X15 Laptop",
+            item_value=54990.0,
+            currency="INR",
+            status="in_transit",
+            shipping_address="74, Indiranagar 100ft Rd, Bengaluru 560038",
+            order_date=now - timedelta(days=8),
+            delivered_at=None,
+        ),
+        Order(
+            order_id="#8847",
+            customer_id="CUST-104",
+            sku="LAP-X15-PRO",
+            product_name="ProBook X15 Laptop",
+            item_value=54990.0,
+            currency="INR",
+            status="delivered",
+            shipping_address="11, Khan Market, New Delhi 110003",
+            order_date=now - timedelta(days=15),
+            delivered_at=now - timedelta(days=12),
+        ),
+        Order(
+            order_id="#8848",
+            customer_id="CUST-102",
+            sku="ACC-HUB-7N1",
+            product_name="NovaDock 7-in-1 USB-C Hub",
+            item_value=1499.0,
+            currency="INR",
+            status="delivered",
+            shipping_address="18, Linking Road, Bandra West, Mumbai 400050",
+            order_date=now - timedelta(days=20),
+            delivered_at=now - timedelta(days=15),
+        ),
+    ]
+    db.add_all(orders)
+
+    invoices = [
+        BillingInvoice(
+            invoice_id="INV-8841",
+            order_id="#8841",
+            customer_id="CUST-101",
+            sku="LAP-X15-PRO",
+            product_name="ProBook X15 Laptop",
+            amount=54990.0,
+            payment_method_last4="8812",
+            issued_at=now - timedelta(days=4),
+        ),
+        BillingInvoice(
+            invoice_id="INV-8842",
+            order_id="#8842",
+            customer_id="CUST-102",
+            sku="ACC-HUB-7N1",
+            product_name="NovaDock 7-in-1 USB-C Hub",
+            amount=1499.0,
+            payment_method_last4="3304",
+            issued_at=now - timedelta(days=5),
+        ),
+        BillingInvoice(
+            invoice_id="INV-8843",
+            order_id="#8843",
+            customer_id="CUST-103",
+            sku="AUD-ANC-900",
+            product_name="StudioPods ANC Headphones",
+            amount=4500.0,
+            payment_method_last4="9156",
+            issued_at=now - timedelta(hours=10),
+        ),
+        BillingInvoice(
+            invoice_id="INV-8844",
+            order_id="#8844",
+            customer_id="CUST-102",
+            sku="AUD-ANC-900",
+            product_name="StudioPods ANC Headphones",
+            amount=4500.0,
+            payment_method_last4="3304",
+            issued_at=now - timedelta(days=6),
+        ),
+        BillingInvoice(
+            invoice_id="INV-8845",
+            order_id="#8845",
+            customer_id="CUST-104",
+            sku="MON-27-4K",
+            product_name="UltraSharp 27-inch 4K Monitor",
+            amount=18500.0,
+            payment_method_last4="6071",
+            issued_at=now - timedelta(days=7),
+        ),
+        BillingInvoice(
+            invoice_id="INV-8846",
+            order_id="#8846",
+            customer_id="CUST-103",
+            sku="LAP-X15-PRO",
+            product_name="ProBook X15 Laptop",
+            amount=54990.0,
+            payment_method_last4="9156",
+            issued_at=now - timedelta(days=8),
+        ),
+        BillingInvoice(
+            invoice_id="INV-8847",
+            order_id="#8847",
+            customer_id="CUST-104",
+            sku="LAP-X15-PRO",
+            product_name="ProBook X15 Laptop",
+            amount=54990.0,
+            payment_method_last4="6071",
+            issued_at=now - timedelta(days=15),
+        ),
+        BillingInvoice(
+            invoice_id="INV-8848",
+            order_id="#8848",
+            customer_id="CUST-102",
+            sku="ACC-HUB-7N1",
+            product_name="NovaDock 7-in-1 USB-C Hub",
+            amount=1499.0,
+            payment_method_last4="3304",
+            issued_at=now - timedelta(days=20),
+        ),
+    ]
+    db.add_all(invoices)
+
+    shipments = [
+        CarrierShipment(
+            tracking_id="TRK-BLD-8841",
+            order_id="#8841",
+            carrier_name="BlueDart Express",
+            status="delivered",
+            last_scan_location="Teynampet Hub, Chennai",
+            delivered_at=now - timedelta(days=1),
+            estimated_delivery=now - timedelta(days=1),
+            scan_history=[
+                {"status": "picked_up", "location": "Sriperumbudur FC", "ts": (now - timedelta(days=3)).isoformat()},
+                {"status": "delivered", "location": "Teynampet, Chennai", "ts": (now - timedelta(days=1)).isoformat()},
+            ],
+        ),
+        CarrierShipment(
+            tracking_id="TRK-DEL-8842",
+            order_id="#8842",
+            carrier_name="Delhivery",
+            status="delivered",
+            last_scan_location="Bandra West, Mumbai",
+            delivered_at=now - timedelta(days=2),
+            estimated_delivery=now - timedelta(days=2),
+            scan_history=[
+                {"status": "picked_up", "location": "Bhiwandi FC", "ts": (now - timedelta(days=4)).isoformat()},
+                {"status": "delivered", "location": "Bandra West, Mumbai", "ts": (now - timedelta(days=2)).isoformat()},
+            ],
+        ),
+        CarrierShipment(
+            tracking_id="TRK-XPR-8843",
+            order_id="#8843",
+            carrier_name="XpressBees",
+            status="label_created",
+            last_scan_location="Whitefield Fulfillment Center, Bengaluru",
+            delivered_at=None,
+            estimated_delivery=now + timedelta(days=2),
+            scan_history=[
+                {"status": "label_created", "location": "Whitefield FC, Bengaluru", "ts": (now - timedelta(hours=6)).isoformat()},
+            ],
+        ),
+        CarrierShipment(
+            tracking_id="TRK-BLD-8844",
+            order_id="#8844",
+            carrier_name="BlueDart Express",
+            status="delivered",
+            last_scan_location="Bandra West, Mumbai",
+            delivered_at=now - timedelta(days=3),
+            estimated_delivery=now - timedelta(days=3),
+            scan_history=[
+                {"status": "delivered", "location": "Bandra West, Mumbai", "ts": (now - timedelta(days=3)).isoformat()},
+            ],
+        ),
+        CarrierShipment(
+            tracking_id="TRK-BLD-8845",
+            order_id="#8845",
+            carrier_name="BlueDart Express",
+            status="delivered",
+            last_scan_location="Khan Market, New Delhi",
+            delivered_at=now - timedelta(days=4),
+            estimated_delivery=now - timedelta(days=4),
+            scan_history=[
+                {"status": "delivered", "location": "Khan Market, New Delhi", "ts": (now - timedelta(days=4)).isoformat()},
+            ],
+        ),
+        CarrierShipment(
+            tracking_id="TRK-DEL-8846",
+            order_id="#8846",
+            carrier_name="Delhivery",
+            status="lost_suspected",
+            last_scan_location="Bhiwandi Sorting Hub (No scan for 96h)",
+            delivered_at=None,
+            estimated_delivery=now - timedelta(days=2),
+            scan_history=[
+                {"status": "picked_up", "location": "Mumbai Central FC", "ts": (now - timedelta(days=7)).isoformat()},
+                {"status": "stalled", "location": "Bhiwandi Hub", "ts": (now - timedelta(days=4)).isoformat()},
+            ],
+        ),
+        CarrierShipment(
+            tracking_id="TRK-BLD-8847",
+            order_id="#8847",
+            carrier_name="BlueDart Express",
+            status="delivered",
+            last_scan_location="Khan Market, New Delhi",
+            delivered_at=now - timedelta(days=12),
+            estimated_delivery=now - timedelta(days=12),
+            scan_history=[
+                {"status": "delivered", "location": "Khan Market, New Delhi", "ts": (now - timedelta(days=12)).isoformat()},
+            ],
+        ),
+        CarrierShipment(
+            tracking_id="TRK-DEL-8848",
+            order_id="#8848",
+            carrier_name="Delhivery",
+            status="delivered",
+            last_scan_location="Bandra West, Mumbai",
+            delivered_at=now - timedelta(days=15),
+            estimated_delivery=now - timedelta(days=15),
+            scan_history=[
+                {"status": "delivered", "location": "Bandra West, Mumbai", "ts": (now - timedelta(days=15)).isoformat()},
+            ],
+        ),
+    ]
+    db.add_all(shipments)
+    db.commit()

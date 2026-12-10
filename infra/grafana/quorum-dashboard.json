@@ -1,0 +1,31 @@
+{
+  "title": "Quorum Agentic Support Telemetry",
+  "schemaVersion": 39,
+  "version": 1,
+  "panels": [
+    {
+      "id": 1,
+      "title": "Cases Processed by Outcome",
+      "type": "timeseries",
+      "targets": [{ "expr": "quorum_cases_total" }]
+    },
+    {
+      "id": 2,
+      "title": "MCP Tool Calls by Status",
+      "type": "timeseries",
+      "targets": [{ "expr": "quorum_tool_calls_total" }]
+    },
+    {
+      "id": 3,
+      "title": "Unauthorised T2 Tool Attempts Blocked",
+      "type": "stat",
+      "targets": [{ "expr": "quorum_unauthorised_t2_blocked_total" }]
+    },
+    {
+      "id": 4,
+      "title": "Prompt Injections Flagged",
+      "type": "stat",
+      "targets": [{ "expr": "quorum_prompt_injection_flagged_total" }]
+    }
+  ]
+}

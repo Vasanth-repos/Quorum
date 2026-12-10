@@ -1,0 +1,18 @@
+[project]
+name = "quorum-backend"
+version = "1.0.0"
+description = "Quorum Autonomous Support Resolution Agent (GENISYS '27 PS04)"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B"]
+ignore = ["E501", "B008"]
