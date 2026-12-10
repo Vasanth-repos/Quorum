@@ -26,6 +26,16 @@ docker compose up --build
 - API & Docs: `http://localhost:8000/docs`
 - Prometheus: `http://localhost:9090` · Grafana: `http://localhost:3000`
 
+### Option B: Run Pre-Built GitHub Container Registry (GHCR) Images
+```bash
+docker compose -f docker-compose.prod.yml up
+```
+
+### Option C: GitHub CI/CD & GitHub Pages
+- **CI** (`.github/workflows/ci.yml`): Runs `ruff`, `pytest` (including the 200-ticket `pass^3` suite), frontend `tsc && vite build`, and Compose validation on every push to `main`.
+- **Container Registry** (`.github/workflows/docker-ghcr.yml`): Publishes `ghcr.io/vasanth-repos/quorum-backend:latest` and `ghcr.io/vasanth-repos/quorum-frontend:latest`.
+- **GitHub Pages** (`.github/workflows/pages.yml`): Builds and deploys the static 3-view React UI to `https://vasanth-repos.github.io/Quorum/` (enable **Settings → Pages → Source: GitHub Actions** once in the repo settings; connect any live backend URL via `?api=https://...` or the top banner).
+
 ### Option B: Local Dev (Windows / Python `.venv`)
 ```powershell
 # Backend

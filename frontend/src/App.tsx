@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Cpu, MessageSquare, ShieldAlert } from 'lucide-react';
-import { api } from './api/client';
+import { Cpu, Link2, MessageSquare, ShieldAlert } from 'lucide-react';
+import { api, getApiBase, getWsUrl, setApiBase } from './api/client';
 import { CommandCentre } from './components/CommandCentre';
 import { CustomerPortal } from './components/CustomerPortal';
 import { SupervisorDashboard } from './components/SupervisorDashboard';
@@ -30,47 +30,54 @@ export default function App() {
   const [evalReport, setEvalReport] = useState<EvalSuiteResult | null>(null);
   const [liveEvents, setLiveEvents] = useState<Array<Record<string, unknown>>>([]);
   const [wsConnected, setWsConnected] = useState(false);
+  const [backendConnected, setBackendConnected] = useState(true);
+  const [apiInput, setApiInput] = useState(() => getApiBase());
 
   const loadAll = useCallback(async (focusCaseId?: string) => {
-    const [
-      casesData,
-      approvalsData,
-      handoffsData,
-      refundsData,
-      fraudData,
-      chaosData,
-      receiptsData,
-      eventsData,
-      evalData,
-    ] = await Promise.all([
-      api.listCases(),
-      api.listApprovals(),
-      api.listHandoffs(),
-      api.listRefunds(),
-      api.listFraudQueue(),
-      api.getChaos(),
-      api.listReceipts(),
-      api.recentEvents(),
-      api.getEval(),
-    ]);
-    setCases(casesData);
-    setApprovals(approvalsData);
-    setHandoffs(handoffsData);
-    setRefunds(refundsData);
-    setFraudQueue(fraudData);
-    setChaos(chaosData);
-    setReceipts(receiptsData);
-    setLiveEvents(eventsData);
-    setEvalReport(evalData);
+    try {
+      const [
+        casesData,
+        approvalsData,
+        handoffsData,
+        refundsData,
+        fraudData,
+        chaosData,
+        receiptsData,
+        eventsData,
+        evalData,
+      ] = await Promise.all([
+        api.listCases(),
+        api.listApprovals(),
+        api.listHandoffs(),
+        api.listRefunds(),
+        api.listFraudQueue(),
+        api.getChaos(),
+        api.listReceipts(),
+        api.recentEvents(),
+        api.getEval(),
+      ]);
+      setBackendConnected(true);
+      setCases(casesData);
+      setApprovals(approvalsData);
+      setHandoffs(handoffsData);
+      setRefunds(refundsData);
+      setFraudQueue(fraudData);
+      setChaos(chaosData);
+      setReceipts(receiptsData);
+      setLiveEvents(eventsData);
+      setEvalReport(evalData);
 
-    const targetId = focusCaseId || selectedCase?.case_id || casesData[0]?.case_id;
-    if (targetId) {
-      try {
-        const detail = await api.getCase(targetId);
-        setSelectedCase(detail);
-      } catch {
-        // ignore missing
+      const targetId = focusCaseId || selectedCase?.case_id || casesData[0]?.case_id;
+      if (targetId) {
+        try {
+          const detail = await api.getCase(targetId);
+          setSelectedCase(detail);
+        } catch {
+          // ignore missing
+        }
       }
+    } catch {
+      setBackendConnected(false);
     }
   }, [selectedCase?.case_id]);
 
@@ -79,8 +86,8 @@ export default function App() {
   }, [loadAll]);
 
   useEffect(() => {
-    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${proto}//${window.location.host}/ws/events`;
+    if (!backendConnected) return;
+    const wsUrl = getWsUrl();
     let ws: WebSocket | null = null;
     try {
       ws = new WebSocket(wsUrl);
@@ -103,7 +110,7 @@ export default function App() {
     return () => {
       ws?.close();
     };
-  }, [loadAll]);
+  }, [backendConnected, loadAll]);
 
   const handleSelectCase = async (caseId: string) => {
     const detail = await api.getCase(caseId);
@@ -150,10 +157,57 @@ export default function App() {
         </nav>
 
         <div className="status-pill-live">
-          <span className="dot-pulse" />
-          {wsConnected ? 'Live Telemetry Connected' : 'API Connected'}
+          <span className="dot-pulse" style={{ background: backendConnected ? '#34d399' : '#fbbf24' }} />
+          {!backendConnected
+            ? 'Static UI (Connect Backend)'
+            : wsConnected
+            ? 'Live Telemetry Connected'
+            : 'API Connected'}
         </div>
       </header>
+
+      {!backendConnected && (
+        <div
+          style={{
+            background: '#fffbeb',
+            borderBottom: '1px solid #fcd34d',
+            padding: '10px 24px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 10,
+            fontSize: 12.5,
+            color: '#92400e',
+          }}
+        >
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Link2 size={14} />
+            <strong>Static Frontend Hosted Mode:</strong> No live FastAPI backend reachable at{' '}
+            <code className="mono">{getApiBase() || window.location.origin}</code>. Run{' '}
+            <code className="mono">docker compose -f docker-compose.prod.yml up</code> locally or enter your backend URL:
+          </span>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              setApiBase(apiInput);
+              void loadAll();
+            }}
+            style={{ display: 'flex', gap: 6, alignItems: 'center' }}
+          >
+            <input
+              className="input"
+              style={{ width: 260, padding: '5px 9px', fontSize: 12 }}
+              placeholder="http://127.0.0.1:8000"
+              value={apiInput}
+              onChange={(e) => setApiInput(e.target.value)}
+            />
+            <button className="btn btn-sm btn-primary" type="submit">
+              Connect
+            </button>
+          </form>
+        </div>
+      )}
 
       <main className="main-content">
         {tab === 'portal' && (

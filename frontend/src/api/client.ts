@@ -10,8 +10,43 @@ import type {
   RefundDraftItem,
 } from '../types/quorum';
 
+const STORAGE_KEY = 'quorum_api_base';
+
+export function getApiBase(): string {
+  if (typeof window !== 'undefined') {
+    const param = new URLSearchParams(window.location.search).get('api');
+    if (param) {
+      const cleaned = param.replace(/\/+$/, '');
+      window.localStorage.setItem(STORAGE_KEY, cleaned);
+      return cleaned;
+    }
+    const stored = window.localStorage.getItem(STORAGE_KEY);
+    if (stored) return stored.replace(/\/+$/, '');
+  }
+  return (import.meta.env.VITE_API_BASE || '').replace(/\/+$/, '');
+}
+
+export function setApiBase(url: string): void {
+  if (typeof window === 'undefined') return;
+  const cleaned = url.trim().replace(/\/+$/, '');
+  if (cleaned) {
+    window.localStorage.setItem(STORAGE_KEY, cleaned);
+  } else {
+    window.localStorage.removeItem(STORAGE_KEY);
+  }
+}
+
+export function getWsUrl(): string {
+  const base = getApiBase();
+  if (base.startsWith('https://')) return `${base.replace('https://', 'wss://')}/ws/events`;
+  if (base.startsWith('http://')) return `${base.replace('http://', 'ws://')}/ws/events`;
+  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${proto}//${window.location.host}/ws/events`;
+}
+
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
+  const fullUrl = url.startsWith('http') ? url : `${getApiBase()}${url}`;
+  const res = await fetch(fullUrl, {
     headers: { 'Content-Type': 'application/json', ...(options?.headers || {}) },
     ...options,
   });
