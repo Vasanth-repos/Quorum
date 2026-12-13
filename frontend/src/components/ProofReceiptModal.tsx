@@ -25,11 +25,11 @@ export function ProofReceiptModal({ receipt, onClose }: Props) {
         <div className="card-header">
           <div>
             <h3 className="card-title">
-              <ShieldCheck size={18} color="#059669" />
+              <ShieldCheck size={17} color="#047857" />
               Resolution Proof Receipt · <span className="mono">{receipt.receipt_id}</span>
             </h3>
             <p className="card-subtitle">
-              Ticket {receipt.ticket_id} · Audit SHA-256:{' '}
+              Ticket {receipt.ticket_id} · SHA-256:{' '}
               <span className="mono">{receipt.audit_entry_hash.slice(0, 24)}…</span>
             </p>
           </div>

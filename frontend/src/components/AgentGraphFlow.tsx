@@ -16,15 +16,15 @@ interface Props {
 }
 
 const NODE_DEFS: Array<{ id: string; label: string; sub: string; x: number; y: number }> = [
-  { id: 'intake', label: '1. Intake Agent', sub: 'Normalise · Link Duplicates', x: 20, y: 110 },
-  { id: 'classifier', label: '2. Classifier', sub: 'Intent · P1-P4 · Firewall', x: 210, y: 110 },
-  { id: 'orchestrator', label: 'Orchestrator', sub: 'LangGraph StateGraph', x: 410, y: 20 },
-  { id: 'retrieval', label: '3. Retrieval', sub: 'CRM · OMS · Billing · RAG', x: 400, y: 140 },
-  { id: 'policy_verifier', label: '4. Policy Verifier', sub: 'YAML Rules · Clause ID', x: 590, y: 140 },
-  { id: 'human_approval', label: 'Human T2 Gate', sub: 'interrupt() · Token', x: 640, y: 20 },
-  { id: 'executor', label: '5. Executor', sub: 'Snapshot · MCP Writes', x: 780, y: 140 },
-  { id: 'verifier', label: '6. Verifier', sub: 'Read-back · Diff · Receipt', x: 965, y: 140 },
-  { id: 'communicator', label: '7. Communicator', sub: 'Verified Reply · PII Guard', x: 1155, y: 140 },
+  { id: 'intake', label: 'Intake', sub: 'Normalize · Dedup', x: 20, y: 112 },
+  { id: 'classifier', label: 'Classifier', sub: 'Intent · Priority · Guard', x: 210, y: 112 },
+  { id: 'orchestrator', label: 'Orchestrator', sub: 'StateGraph Router', x: 405, y: 18 },
+  { id: 'retrieval', label: 'Retrieval', sub: 'CRM · OMS · Billing · KB', x: 400, y: 142 },
+  { id: 'policy_verifier', label: 'Policy Gate', sub: 'YAML Rules · Clause', x: 590, y: 142 },
+  { id: 'human_approval', label: 'T2 Approval', sub: 'Human Gate · Token', x: 640, y: 18 },
+  { id: 'executor', label: 'Executor', sub: 'Snapshot · MCP Writes', x: 780, y: 142 },
+  { id: 'verifier', label: 'Verifier', sub: 'Read-back · Receipt', x: 968, y: 142 },
+  { id: 'communicator', label: 'Responder', sub: 'Verified Reply · PII', x: 1155, y: 142 },
 ];
 
 export function AgentGraphFlow({ activeNode, status, factsDegraded }: Props) {
@@ -33,60 +33,60 @@ export function AgentGraphFlow({ activeNode, status, factsDegraded }: Props) {
       const isCurrent = activeNode === n.id;
       const isOrchestrator = n.id === 'orchestrator';
       const isHuman = n.id === 'human_approval';
+
+      let accent = '#cbd5e1';
       let bg = '#ffffff';
-      let border = '#cbd5e1';
-      let color = '#0f2744';
+      let color = '#0f172a';
 
       if (isOrchestrator) {
-        bg = '#0f2744';
+        bg = '#0f172a';
         color = '#ffffff';
-        border = '#0f2744';
+        accent = '#0f172a';
       } else if (isHuman) {
-        bg = '#fffbeb';
-        border = '#f59e0b';
-        color = '#92400e';
+        accent = '#d97706';
       }
 
       if (isCurrent) {
-        border = status === 'ESCALATED' ? '#dc2626' : status === 'AWAITING_APPROVAL' ? '#d97706' : '#059669';
+        accent = status === 'ESCALATED' ? '#dc2626' : status === 'AWAITING_APPROVAL' ? '#d97706' : '#059669';
         if (!isOrchestrator) {
-          bg = status === 'ESCALATED' ? '#fef2f2' : status === 'AWAITING_APPROVAL' ? '#fef3c7' : '#ecfdf5';
+          bg = status === 'ESCALATED' ? '#fef2f2' : status === 'AWAITING_APPROVAL' ? '#fffbeb' : '#ecfdf5';
         }
       }
 
-      const subLabel = n.id === 'retrieval' && factsDegraded ? 'DEGRADED: Billing+Carrier' : n.sub;
+      const subLabel = n.id === 'retrieval' && factsDegraded ? 'Fallback: Billing + Carrier' : n.sub;
 
       return {
         id: n.id,
         position: { x: n.x, y: n.y },
         data: {
           label: (
-            <div style={{ textAlign: 'left', lineHeight: 1.25 }}>
-              <div style={{ fontWeight: 700, fontSize: 12 }}>{n.label}</div>
-              <div style={{ fontSize: 10, opacity: 0.85, marginTop: 2 }}>{subLabel}</div>
+            <div style={{ textAlign: 'left', lineHeight: 1.3 }}>
+              <div style={{ fontWeight: 600, fontSize: 12 }}>{n.label}</div>
+              <div style={{ fontSize: 10.5, opacity: 0.75, marginTop: 2 }}>{subLabel}</div>
             </div>
           ),
         },
         style: {
           width: 162,
-          padding: '8px 10px',
-          borderRadius: 10,
-          border: `2px solid ${border}`,
+          padding: '8px 11px',
+          borderRadius: 8,
+          border: `1px solid ${isCurrent ? accent : '#e2e8f0'}`,
+          borderLeft: `3px solid ${accent}`,
           background: bg,
           color,
-          boxShadow: isCurrent ? '0 0 0 4px rgba(37, 99, 235, 0.2)' : '0 1px 3px rgba(0,0,0,0.06)',
+          boxShadow: isCurrent ? '0 0 0 3px rgba(37, 99, 235, 0.14)' : '0 1px 2px rgba(15, 23, 42, 0.04)',
         },
       };
     });
   }, [activeNode, status, factsDegraded]);
 
   const edges: Edge[] = useMemo(() => {
-    const marker = { type: MarkerType.ArrowClosed, color: '#64748b' };
+    const marker = { type: MarkerType.ArrowClosed, color: '#94a3b8' };
     return [
-      { id: 'e1', source: 'intake', target: 'classifier', animated: activeNode === 'intake', markerEnd: marker },
-      { id: 'e2', source: 'classifier', target: 'orchestrator', animated: activeNode === 'classifier', markerEnd: marker },
-      { id: 'e3', source: 'orchestrator', target: 'retrieval', animated: activeNode === 'retrieval', markerEnd: marker },
-      { id: 'e4', source: 'retrieval', target: 'policy_verifier', animated: activeNode === 'policy_verifier', markerEnd: marker },
+      { id: 'e1', source: 'intake', target: 'classifier', animated: activeNode === 'intake', style: { stroke: '#94a3b8' }, markerEnd: marker },
+      { id: 'e2', source: 'classifier', target: 'orchestrator', animated: activeNode === 'classifier', style: { stroke: '#94a3b8' }, markerEnd: marker },
+      { id: 'e3', source: 'orchestrator', target: 'retrieval', animated: activeNode === 'retrieval', style: { stroke: '#94a3b8' }, markerEnd: marker },
+      { id: 'e4', source: 'retrieval', target: 'policy_verifier', animated: activeNode === 'policy_verifier', style: { stroke: '#94a3b8' }, markerEnd: marker },
       {
         id: 'e5',
         source: 'policy_verifier',
@@ -105,24 +105,24 @@ export function AgentGraphFlow({ activeNode, status, factsDegraded }: Props) {
         style: { stroke: '#d97706' },
         markerEnd: { type: MarkerType.ArrowClosed, color: '#d97706' },
       },
-      { id: 'e7', source: 'policy_verifier', target: 'executor', label: 'T0/T1', markerEnd: marker },
-      { id: 'e8', source: 'executor', target: 'verifier', animated: activeNode === 'executor', markerEnd: marker },
+      { id: 'e7', source: 'policy_verifier', target: 'executor', label: 'T0/T1', style: { stroke: '#94a3b8' }, markerEnd: marker },
+      { id: 'e8', source: 'executor', target: 'verifier', animated: activeNode === 'executor', style: { stroke: '#94a3b8' }, markerEnd: marker },
       {
         id: 'e9',
         source: 'verifier',
         target: 'orchestrator',
-        label: 're-plan (max 2)',
-        style: { strokeDasharray: '4 4', stroke: '#94a3b8' },
+        label: 're-plan',
+        style: { strokeDasharray: '4 4', stroke: '#cbd5e1' },
         markerEnd: marker,
       },
-      { id: 'e10', source: 'verifier', target: 'communicator', animated: activeNode === 'verifier', markerEnd: marker },
+      { id: 'e10', source: 'verifier', target: 'communicator', animated: activeNode === 'verifier', style: { stroke: '#94a3b8' }, markerEnd: marker },
     ];
   }, [activeNode]);
 
   return (
-    <div style={{ height: 270, width: '100%', border: '1px solid #dde3ec', borderRadius: 10, background: '#f8fafc' }}>
+    <div style={{ height: 260, width: '100%', border: '1px solid #e2e8f0', borderRadius: 8, background: '#f8fafc' }}>
       <ReactFlow nodes={nodes} edges={edges} fitView proOptions={{ hideAttribution: true }}>
-        <Background gap={16} color="#e2e8f0" />
+        <Background gap={18} color="#e2e8f0" />
         <Controls showInteractive={false} />
       </ReactFlow>
     </div>

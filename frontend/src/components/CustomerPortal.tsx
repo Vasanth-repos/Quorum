@@ -2,13 +2,13 @@ import { useState, type FormEvent } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  Inbox,
   KeyRound,
   Link2,
   Mail,
   MessageSquare,
   Send,
   ShieldCheck,
-  Terminal,
   Ticket as TicketIcon,
 } from 'lucide-react';
 import { api } from '../api/client';
@@ -130,6 +130,7 @@ export function CustomerPortal({ cases, selectedCase, onSelectCase, onRefresh }:
 
   const [followUpText, setFollowUpText] = useState('');
   const [otpInput, setOtpInput] = useState('');
+  const [selectedPreset, setSelectedPreset] = useState('0');
 
   const applyPreset = (p: (typeof PRESETS)[number]) => {
     setChannel(p.channel);
@@ -246,29 +247,36 @@ export function CustomerPortal({ cases, selectedCase, onSelectCase, onRefresh }:
           <div className="card-header">
             <div>
               <h2 className="card-title">
-                <MessageSquare size={17} /> Multi-Channel Customer Portal
+                <MessageSquare size={16} /> New Support Request
               </h2>
               <p className="card-subtitle">
-                Submit a simulated Email, Chat, Web Form, or Ticket API query into Quorum
+                Submit via Email, Live Chat, Web Form, or Ticket API
               </p>
+            </div>
+            <div style={{ minWidth: 220 }}>
+              <select
+                aria-label="Sample scenario template"
+                className="select"
+                style={{ fontSize: 12, padding: '6px 9px' }}
+                value={selectedPreset}
+                onChange={(e) => {
+                  const idx = Number(e.target.value);
+                  setSelectedPreset(e.target.value);
+                  if (!Number.isNaN(idx) && PRESETS[idx]) {
+                    applyPreset(PRESETS[idx]);
+                  }
+                }}
+              >
+                {PRESETS.map((p, idx) => (
+                  <option key={p.label} value={String(idx)}>
+                    Template: {p.label}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
 
-          <div className="label">Quick Demo Scenarios</div>
-          <div className="preset-row">
-            {PRESETS.map((p) => (
-              <button
-                key={p.label}
-                type="button"
-                className="preset-chip"
-                onClick={() => applyPreset(p)}
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
-
-          <form onSubmit={handleSubmit} style={{ display: 'grid', gap: 11 }}>
+          <form onSubmit={handleSubmit} style={{ display: 'grid', gap: 12 }}>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
               <div>
                 <label className="label">Channel</label>
@@ -338,63 +346,62 @@ export function CustomerPortal({ cases, selectedCase, onSelectCase, onRefresh }:
             </div>
 
             {error && (
-              <div className="badge badge-escalated" style={{ borderRadius: 8, padding: '8px 10px' }}>
-                <AlertTriangle size={14} /> {error}
+              <div className="banner banner-danger">
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <AlertTriangle size={14} /> {error}
+                </span>
               </div>
             )}
             {banner && (
-              <div className="badge badge-investigating" style={{ borderRadius: 8, padding: '8px 10px' }}>
-                <Link2 size={14} /> {banner}
+              <div className="banner banner-info">
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <Link2 size={14} /> {banner}
+                </span>
               </div>
             )}
 
             <button className="btn btn-primary" type="submit" disabled={submitting}>
-              <Send size={14} /> {submitting ? 'Processing through Agents…' : 'Submit Support Query'}
+              <Send size={14} /> {submitting ? 'Submitting Request…' : 'Submit Ticket'}
             </button>
           </form>
         </div>
 
         <div className="card">
           <div className="card-header">
-            <h3 className="card-title">
-              <TicketIcon size={16} /> Master Tickets ({cases.length})
-            </h3>
+            <div>
+              <h3 className="card-title">
+                <TicketIcon size={15} /> Master Tickets ({cases.length})
+              </h3>
+              <p className="card-subtitle">Unified cross-channel case ledger</p>
+            </div>
           </div>
           {cases.length === 0 ? (
-            <div style={{ fontSize: 13, color: '#6b7280', padding: '12px 0' }}>
-              No cases submitted yet. Pick a preset or send a message above.
+            <div style={{ fontSize: 13, color: 'var(--ink-muted)', padding: '12px 0' }}>
+              No cases submitted yet. Submit a support request above to inspect live processing.
             </div>
           ) : (
-            <div style={{ display: 'grid', gap: 8 }}>
+            <div style={{ display: 'grid', gap: 8, maxHeight: 360, overflowY: 'auto', paddingRight: 2 }}>
               {cases.map((c) => (
                 <button
                   key={c.case_id}
                   type="button"
                   onClick={() => onSelectCase(c.case_id)}
-                  style={{
-                    textAlign: 'left',
-                    padding: '10px 12px',
-                    borderRadius: 9,
-                    border:
-                      selectedCase?.case_id === c.case_id ? '2px solid #0f2744' : '1px solid #dde3ec',
-                    background: selectedCase?.case_id === c.case_id ? '#edf2f8' : '#ffffff',
-                    cursor: 'pointer',
-                  }}
+                  className={`ticket-row ${selectedCase?.case_id === c.case_id ? 'selected' : ''}`}
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                    <span className="mono" style={{ fontWeight: 700, fontSize: 13 }}>
+                    <span className="mono" style={{ fontWeight: 600, fontSize: 12.5, color: 'var(--ink)' }}>
                       {c.ticket_id} · {c.order_id || 'No Order ID'}
                     </span>
                     <StatusBadge status={c.status} />
                   </div>
-                  <div style={{ fontSize: 12.5, color: '#374151', marginTop: 4 }}>{c.subject}</div>
+                  <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)', marginTop: 4 }}>{c.subject}</div>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
                     <span className="badge badge-neutral">{c.priority}</span>
                     <span className="badge badge-neutral">
-                      Channels: {c.linked_channels.join(' + ')}
+                      {c.linked_channels.join(' + ')}
                     </span>
                     {c.facts_degraded && <span className="badge badge-awaiting">Degraded Facts</span>}
-                    {c.receipt_id && <span className="badge badge-resolved">Proof {c.receipt_id}</span>}
+                    {c.receipt_id && <span className="badge badge-resolved mono">{c.receipt_id}</span>}
                   </div>
                 </button>
               ))}
@@ -406,11 +413,11 @@ export function CustomerPortal({ cases, selectedCase, onSelectCase, onRefresh }:
       {/* Right column: Selected Case Live Status Timeline + Thread + Interactive Actions */}
       <div className="card">
         {!selectedCase ? (
-          <div style={{ padding: '40px 16px', textAlign: 'center', color: '#6b7280' }}>
-            <Terminal size={28} style={{ opacity: 0.45, marginBottom: 8 }} />
-            <div style={{ fontWeight: 600, color: '#0f2744' }}>Select or submit a ticket</div>
-            <div style={{ fontSize: 13, marginTop: 4 }}>
-              Live status timeline, channel-linked replies, OTP challenges, and Resolution Proof badges appear here.
+          <div style={{ padding: '56px 20px', textAlign: 'center', color: 'var(--ink-muted)' }}>
+            <Inbox size={26} style={{ opacity: 0.45, marginBottom: 10 }} />
+            <div style={{ fontWeight: 600, color: 'var(--ink)' }}>Select a ticket to inspect</div>
+            <div style={{ fontSize: 13, marginTop: 4, maxWidth: 380, marginInline: 'auto' }}>
+              Status timeline, channel-linked messages, verification prompts, and Resolution Proof receipts appear here.
             </div>
           </div>
         ) : (
@@ -444,23 +451,11 @@ export function CustomerPortal({ cases, selectedCase, onSelectCase, onRefresh }:
             </div>
 
             {selectedCase.receipt_id && (
-              <div
-                style={{
-                  background: '#ecfdf5',
-                  border: '1px solid #a7f3d0',
-                  borderRadius: 9,
-                  padding: '10px 12px',
-                  marginBottom: 12,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 10,
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: '#065f46' }}>
-                  <ShieldCheck size={17} />
+              <div className="banner banner-success" style={{ marginBottom: 14 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <ShieldCheck size={16} />
                   <span>
-                    Verified in source system · Resolution Proof{' '}
+                    Source-system verified · Proof Receipt{' '}
                     <strong className="mono">{selectedCase.receipt_id}</strong>
                   </span>
                 </div>
@@ -475,18 +470,9 @@ export function CustomerPortal({ cases, selectedCase, onSelectCase, onRefresh }:
 
             {/* Missing Order ID Interactive Resume */}
             {selectedCase.pending_question && (
-              <form
-                onSubmit={handleFollowUp}
-                style={{
-                  background: '#fffbeb',
-                  border: '1px solid #fcd34d',
-                  borderRadius: 9,
-                  padding: 12,
-                  marginBottom: 12,
-                }}
-              >
-                <div style={{ fontSize: 12.5, fontWeight: 600, color: '#92400e', marginBottom: 6 }}>
-                  Awaiting Customer Info: {selectedCase.pending_question}
+              <form onSubmit={handleFollowUp} className="banner banner-warn" style={{ display: 'block', marginBottom: 14 }}>
+                <div style={{ fontWeight: 600, marginBottom: 8 }}>
+                  Information Required: {selectedCase.pending_question}
                 </div>
                 <div style={{ display: 'flex', gap: 8 }}>
                   <input
@@ -504,22 +490,13 @@ export function CustomerPortal({ cases, selectedCase, onSelectCase, onRefresh }:
 
             {/* OTP Identity Challenge Interactive Resume */}
             {selectedCase.status === 'AWAITING_CUSTOMER' && selectedCase.otp_target_masked && (
-              <form
-                onSubmit={handleOtpSubmit}
-                style={{
-                  background: '#fffbeb',
-                  border: '1px solid #fcd34d',
-                  borderRadius: 9,
-                  padding: 12,
-                  marginBottom: 12,
-                }}
-              >
-                <div style={{ fontSize: 12.5, fontWeight: 600, color: '#92400e', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 6 }}>
+              <form onSubmit={handleOtpSubmit} className="banner banner-warn" style={{ display: 'block', marginBottom: 14 }}>
+                <div style={{ fontWeight: 600, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 6 }}>
                   <KeyRound size={15} />
-                  Identity Mismatch — PII Masked. OTP sent to registered contact on file ({selectedCase.otp_target_masked})
+                  Verification Required — OTP sent to {selectedCase.otp_target_masked}
                 </div>
-                <div style={{ fontSize: 11.5, color: '#78350f', marginBottom: 8 }}>
-                  Simulated OTP for demo verification: <code className="mono">482910</code> (3 wrong attempts trigger a fraud flag).
+                <div style={{ fontSize: 12, opacity: 0.85, marginBottom: 8 }}>
+                  Sandbox demo code: <code className="mono">482910</code> (3 failed attempts flag the case for review).
                 </div>
                 <div style={{ display: 'flex', gap: 8 }}>
                   <input
@@ -537,21 +514,8 @@ export function CustomerPortal({ cases, selectedCase, onSelectCase, onRefresh }:
 
             {/* Pending System Recovery action */}
             {selectedCase.status === 'PENDING_SYSTEM_RECOVERY' && (
-              <div
-                style={{
-                  background: '#fffbeb',
-                  border: '1px solid #fcd34d',
-                  borderRadius: 9,
-                  padding: 12,
-                  marginBottom: 12,
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                }}
-              >
-                <span style={{ fontSize: 12.5, color: '#92400e' }}>
-                  Write target unavailable — queued with idempotency key.
-                </span>
+              <div className="banner banner-warn" style={{ marginBottom: 14 }}>
+                <span>Target service temporarily unavailable — queued with idempotency protection.</span>
                 <button
                   className="btn btn-sm btn-primary"
                   onClick={async () => {
@@ -564,16 +528,16 @@ export function CustomerPortal({ cases, selectedCase, onSelectCase, onRefresh }:
               </div>
             )}
 
-            <div className="label">Conversation & Resolution Thread</div>
-            <div style={{ maxHeight: 360, overflowY: 'auto', paddingRight: 4 }}>
+            <div className="label">Conversation &amp; Resolution Thread</div>
+            <div style={{ maxHeight: 400, overflowY: 'auto', paddingRight: 4 }}>
               {selectedCase.messages.map((m, idx) => (
                 <div key={idx} className={`msg-bubble ${m.sender === 'customer' ? 'msg-customer' : 'msg-ai'}`}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: '#6b7280', marginBottom: 4 }}>
-                    <span style={{ fontWeight: 600 }}>
-                      {m.sender === 'customer' ? 'Customer' : 'Quorum AI'} ·{' '}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: 'var(--ink-muted)', marginBottom: 5 }}>
+                    <span style={{ fontWeight: 600, color: 'var(--ink-secondary)' }}>
+                      {m.sender === 'customer' ? 'Customer' : 'Quorum Support'} ·{' '}
                       <Mail size={10} style={{ display: 'inline', verticalAlign: 'middle' }} /> {m.channel}
                     </span>
-                    <span>{new Date(m.timestamp).toLocaleTimeString()}</span>
+                    <span className="tabular">{new Date(m.timestamp).toLocaleTimeString()}</span>
                   </div>
                   <div>{m.text}</div>
                 </div>

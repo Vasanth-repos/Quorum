@@ -76,12 +76,12 @@ export function CommandCentre({ selectedCase, chaos, receipts, evalReport, liveE
           <div className="card-header">
             <div>
               <h2 className="card-title">
-                <Cpu size={17} /> Live LangGraph Agent Execution
+                <Cpu size={16} /> Workflow Execution Graph
               </h2>
               <p className="card-subtitle">
                 {selectedCase
-                  ? `Active Case ${selectedCase.ticket_id} · Node: ${selectedCase.active_node} · Status: ${selectedCase.status}`
-                  : 'Submit a case in Customer Portal to watch nodes and edges animate live'}
+                  ? `Case ${selectedCase.ticket_id} · Stage: ${selectedCase.active_node} · Status: ${selectedCase.status}`
+                  : 'Select or submit a ticket in Support Portal to inspect execution flow'}
               </p>
             </div>
             {selectedCase && (
@@ -128,10 +128,10 @@ export function CommandCentre({ selectedCase, chaos, receipts, evalReport, liveE
           <div className="card-header">
             <div>
               <h2 className="card-title">
-                <Flame size={17} color="#dc2626" /> Chaos Switchboard
+                <Flame size={16} color="#b91c1c" /> Fault &amp; Resilience Controls
               </h2>
               <p className="card-subtitle">
-                Inject simulated enterprise faults live; watch Quorum recover, re-plan, or escalate safely
+                Simulate enterprise outages, identity mismatches, and security anomalies
               </p>
             </div>
             <button className="btn btn-sm" onClick={handleResetChaos}>
@@ -139,20 +139,24 @@ export function CommandCentre({ selectedCase, chaos, receipts, evalReport, liveE
             </button>
           </div>
 
-          <div style={{ display: 'grid', gap: 9 }}>
+          <div style={{ display: 'grid', gap: 8 }}>
             {CHAOS_SWITCHES.map((sw) => {
               const isOn = Boolean(chaos?.[sw.key]);
               return (
                 <div key={sw.key} className={`switch-row ${isOn ? 'on' : ''}`}>
                   <div>
-                    <div style={{ fontWeight: 600, fontSize: 13 }}>{sw.label}</div>
-                    <div style={{ fontSize: 11.5, color: '#4b5563' }}>{sw.desc}</div>
+                    <div style={{ fontWeight: 600, fontSize: 13, color: 'var(--ink)' }}>{sw.label}</div>
+                    <div style={{ fontSize: 12, color: 'var(--ink-muted)' }}>{sw.desc}</div>
                   </div>
                   <button
-                    className={`btn btn-sm ${isOn ? 'btn-rose' : ''}`}
+                    type="button"
+                    role="switch"
+                    aria-checked={isOn}
+                    aria-label={sw.label}
+                    className={`toggle-btn ${isOn ? 'on' : ''}`}
                     onClick={() => toggleSwitch(sw.key)}
                   >
-                    {isOn ? 'FAULT ON' : 'OFF'}
+                    <span className="toggle-knob" />
                   </button>
                 </div>
               );
@@ -160,39 +164,41 @@ export function CommandCentre({ selectedCase, chaos, receipts, evalReport, liveE
           </div>
 
           {chaos && (
-            <div style={{ marginTop: 10, fontSize: 12, color: '#4b5563', display: 'flex', gap: 12 }}>
+            <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--border)', fontSize: 12, color: 'var(--ink-muted)', display: 'flex', gap: 16 }}>
               <span>
                 OMS Circuit Breaker:{' '}
-                <strong style={{ color: chaos.oms_circuit_open ? '#dc2626' : '#059669' }}>
+                <strong style={{ color: chaos.oms_circuit_open ? 'var(--rose)' : 'var(--emerald)' }}>
                   {chaos.oms_circuit_open ? 'OPEN' : 'CLOSED'}
                 </strong>
               </span>
-              <span>Failures: {chaos.oms_failures}</span>
+              <span className="tabular">Recorded Failures: {chaos.oms_failures}</span>
             </div>
           )}
         </div>
       </div>
 
       {/* Tamper-Evident Resolution Proof Ledger & Live Event Telemetry */}
-      <div className="grid-2">
+      <div className="grid-2-equal">
         <div className="card">
           <div className="card-header">
             <div>
               <h3 className="card-title">
-                <Lock size={16} color="#059669" /> Resolution Proof Ledger ({receipts.length})
+                <Lock size={15} color="#047857" /> Resolution Proof Ledger ({receipts.length})
               </h3>
               <p className="card-subtitle">
-                Every resolved/escalated case produces a hash-chained Resolution Proof Receipt
+                Tamper-evident SHA-256 hash chain for verified case resolutions
               </p>
             </div>
             <button className="btn btn-sm btn-emerald" onClick={handleVerifyChain}>
-              <ShieldCheck size={14} /> Verify Hash Chain
+              <ShieldCheck size={14} /> Verify Chain
             </button>
           </div>
 
           {chainVerifyMsg && (
-            <div className="badge badge-resolved" style={{ marginBottom: 10, padding: '7px 10px', borderRadius: 8 }}>
-              <CheckCircle2 size={14} /> {chainVerifyMsg}
+            <div className="banner banner-success" style={{ marginBottom: 12 }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <CheckCircle2 size={14} /> {chainVerifyMsg}
+              </span>
             </div>
           )}
 

@@ -188,174 +188,185 @@ export default function App() {
   const pendingApprovalCount = approvals.filter(
     (a) => a.status === 'PENDING' || a.status === 'FIRST_APPROVED'
   ).length;
+  const resolvedCount = cases.filter((c) => c.status === 'RESOLVED').length;
+  const awaitingCount = cases.filter(
+    (c) =>
+      c.status === 'AWAITING_APPROVAL' ||
+      c.status === 'AWAITING_CUSTOMER' ||
+      c.status === 'PENDING_SYSTEM_RECOVERY'
+  ).length;
   const activeRole = currentUser?.role || 'customer';
   const canSupervisor = activeRole === 'supervisor' || activeRole === 'admin';
   const canAdmin = activeRole === 'admin';
 
+  const workspaceMeta: Record<ViewTab, { title: string; subtitle: string }> = {
+    portal: {
+      title: 'Support Desk & Case Intake',
+      subtitle: 'Multi-channel customer inquiries, live verification status, and policy-backed resolutions.',
+    },
+    supervisor: {
+      title: 'Approvals & Risk Governance',
+      subtitle: 'Human sign-off queue for T2 actions, dual-approver refunds (> ₹10,000), and specialist hand-offs.',
+    },
+    command: {
+      title: 'Operations & Audit Console',
+      subtitle: 'Workflow telemetry, fault resilience testing, hash-chained proof ledger, and evaluation metrics.',
+    },
+  };
+
   return (
     <div className="app-shell">
       <header className="topbar">
-        <div className="brand">
-          <div className="brand-mark">Q</div>
-          <div>
-            <div className="brand-title">Quorum</div>
-            <div className="brand-sub">
-              Don&apos;t just answer complaints. Resolve them, and prove it. · GENISYS &apos;27 PS04
+        <div className="topbar-inner">
+          <div className="brand">
+            <div className="brand-mark">Q</div>
+            <div className="brand-title">
+              Quorum <span className="brand-tag">Support Ops</span>
             </div>
           </div>
-        </div>
 
-        <nav className="nav-tabs" aria-label="Quorum three views">
-          <button
-            className={`nav-tab ${tab === 'portal' ? 'active' : ''}`}
-            onClick={() => setTab('portal')}
-          >
-            <MessageSquare size={15} /> Customer Portal
-          </button>
-          {canSupervisor && (
+          <nav className="nav-tabs" aria-label="Quorum workspace views">
             <button
-              className={`nav-tab ${tab === 'supervisor' ? 'active' : ''}`}
-              onClick={() => setTab('supervisor')}
+              className={`nav-tab ${tab === 'portal' ? 'active' : ''}`}
+              onClick={() => setTab('portal')}
             >
-              <ShieldAlert size={15} /> Supervisor Dashboard
-              {pendingApprovalCount > 0 && <span className="nav-badge">{pendingApprovalCount}</span>}
+              <MessageSquare size={14} /> Support Portal
             </button>
-          )}
-          {canAdmin && (
-            <button
-              className={`nav-tab ${tab === 'command' ? 'active' : ''}`}
-              onClick={() => setTab('command')}
-            >
-              <Cpu size={15} /> Glass-Box Command Centre
-            </button>
-          )}
-        </nav>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          {backendConnected && demoAccounts.length > 0 && (
-            <label
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-                fontSize: 12,
-                color: '#e2e8f0',
-                background: 'rgba(255,255,255,0.08)',
-                padding: '4px 9px',
-                borderRadius: 999,
-                border: '1px solid rgba(255,255,255,0.16)',
-              }}
-            >
-              <UserCheck size={13} />
-              <select
-                aria-label="Active Quorum role"
-                value={currentUser?.authenticated ? currentUser.user_id : ''}
-                onChange={(e) => void handleSwitchAccount(e.target.value)}
-                style={{
-                  background: 'transparent',
-                  color: '#ffffff',
-                  border: 'none',
-                  fontSize: 12,
-                  outline: 'none',
-                  cursor: 'pointer',
-                }}
+            {canSupervisor && (
+              <button
+                className={`nav-tab ${tab === 'supervisor' ? 'active' : ''}`}
+                onClick={() => setTab('supervisor')}
               >
-                {!currentUser?.auth_required && (
-                  <option value="" style={{ color: '#0f172a' }}>
-                    Demo Operator (Open Admin)
-                  </option>
-                )}
-                {demoAccounts.map((acct) => (
-                  <option key={acct.username} value={acct.username} style={{ color: '#0f172a' }}>
-                    {acct.name} ({acct.role})
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
+                <ShieldAlert size={14} /> Approvals
+                {pendingApprovalCount > 0 && <span className="nav-badge">{pendingApprovalCount}</span>}
+              </button>
+            )}
+            {canAdmin && (
+              <button
+                className={`nav-tab ${tab === 'command' ? 'active' : ''}`}
+                onClick={() => setTab('command')}
+              >
+                <Cpu size={14} /> Operations &amp; Audit
+              </button>
+            )}
+          </nav>
 
-          <div className="status-pill-live">
-            <span className="dot-pulse" style={{ background: backendConnected ? '#34d399' : '#fbbf24' }} />
-            {!backendConnected
-              ? 'Static UI (Connect Backend)'
-              : wsConnected
-              ? 'Live Telemetry (WS)'
-              : 'Live Polling (4s)'}
+          <div className="topbar-right">
+            {backendConnected && demoAccounts.length > 0 && (
+              <label className="role-select-wrap">
+                <UserCheck size={13} />
+                <select
+                  aria-label="Active Quorum role"
+                  className="role-select"
+                  value={currentUser?.authenticated ? currentUser.user_id : ''}
+                  onChange={(e) => void handleSwitchAccount(e.target.value)}
+                >
+                  {!currentUser?.auth_required && (
+                    <option value="">Demo Operator (Admin)</option>
+                  )}
+                  {demoAccounts.map((acct) => (
+                    <option key={acct.username} value={acct.username}>
+                      {acct.name} ({acct.role})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            <div className="status-pill-live">
+              <span
+                className="dot-pulse"
+                style={{ background: backendConnected ? (wsConnected ? '#10b981' : '#3b82f6') : '#f59e0b' }}
+              />
+              {!backendConnected
+                ? 'Disconnected'
+                : wsConnected
+                ? 'Live'
+                : 'Auto-sync'}
+            </div>
           </div>
         </div>
       </header>
 
       {backendConnected && authError && (
-        <div
-          style={{
-            background: '#fef2f2',
-            borderBottom: '1px solid #fecaca',
-            padding: '8px 24px',
-            fontSize: 12.5,
-            color: '#991b1b',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 12,
-          }}
-        >
-          <span>{authError}</span>
-          {demoAccounts.length > 0 && (
-            <button
-              className="btn btn-sm btn-primary"
-              type="button"
-              onClick={() => void handleSwitchAccount('admin-1')}
-            >
-              Sign in as Admin
-            </button>
-          )}
+        <div className="notice-bar danger">
+          <div className="notice-bar-inner">
+            <span>{authError}</span>
+            {demoAccounts.length > 0 && (
+              <button
+                className="btn btn-sm btn-primary"
+                type="button"
+                onClick={() => void handleSwitchAccount('admin-1')}
+              >
+                Sign in as Admin
+              </button>
+            )}
+          </div>
         </div>
       )}
 
       {!backendConnected && (
-        <div
-          style={{
-            background: '#fffbeb',
-            borderBottom: '1px solid #fcd34d',
-            padding: '10px 24px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: 10,
-            fontSize: 12.5,
-            color: '#92400e',
-          }}
-        >
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <Link2 size={14} />
-            <strong>Static Frontend Hosted Mode:</strong> No live FastAPI backend reachable at{' '}
-            <code className="mono">{getApiBase() || window.location.origin}</code>. Run{' '}
-            <code className="mono">docker compose -f docker-compose.prod.yml up</code> locally or enter your backend URL:
-          </span>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              setApiBase(apiInput);
-              void loadAll();
-            }}
-            style={{ display: 'flex', gap: 6, alignItems: 'center' }}
-          >
-            <input
-              className="input"
-              style={{ width: 260, padding: '5px 9px', fontSize: 12 }}
-              placeholder="http://127.0.0.1:8000"
-              value={apiInput}
-              onChange={(e) => setApiInput(e.target.value)}
-            />
-            <button className="btn btn-sm btn-primary" type="submit">
-              Connect
-            </button>
-          </form>
+        <div className="notice-bar">
+          <div className="notice-bar-inner">
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <Link2 size={14} />
+              <strong>Backend offline:</strong> Unable to reach{' '}
+              <code className="mono">{getApiBase() || window.location.origin}</code>. Connect a running API URL:
+            </span>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                setApiBase(apiInput);
+                void loadAll();
+              }}
+              style={{ display: 'flex', gap: 6, alignItems: 'center' }}
+            >
+              <input
+                className="input"
+                style={{ width: 240, padding: '5px 9px', fontSize: 12 }}
+                placeholder="http://127.0.0.1:8000"
+                value={apiInput}
+                onChange={(e) => setApiInput(e.target.value)}
+              />
+              <button className="btn btn-sm btn-primary" type="submit">
+                Connect
+              </button>
+            </form>
+          </div>
         </div>
       )}
 
       <main className="main-content">
+        <div className="workspace-header">
+          <div>
+            <h1 className="workspace-title">{workspaceMeta[tab].title}</h1>
+            <p className="workspace-sub">{workspaceMeta[tab].subtitle}</p>
+          </div>
+        </div>
+
+        <div className="kpi-strip">
+          <div className="kpi-card">
+            <div className="kpi-label">Active Master Tickets</div>
+            <div className="kpi-value">{cases.length}</div>
+            <div className="kpi-meta">{resolvedCount} verified resolved</div>
+          </div>
+          <div className="kpi-card">
+            <div className="kpi-label">Awaiting Action</div>
+            <div className="kpi-value">{awaitingCount}</div>
+            <div className="kpi-meta">Customer follow-up or T2 gate</div>
+          </div>
+          <div className="kpi-card">
+            <div className="kpi-label">Pending T2 Approvals</div>
+            <div className="kpi-value">{canSupervisor ? pendingApprovalCount : '—'}</div>
+            <div className="kpi-meta">Single-use token enforcement</div>
+          </div>
+          <div className="kpi-card">
+            <div className="kpi-label">Proof Receipts Issued</div>
+            <div className="kpi-value">{canSupervisor ? receipts.length : '—'}</div>
+            <div className="kpi-meta">SHA-256 hash-chained audit</div>
+          </div>
+        </div>
+
         {tab === 'portal' && (
           <CustomerPortal
             cases={cases}

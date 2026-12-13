@@ -86,26 +86,26 @@ export function SupervisorDashboard({ approvals, handoffs, refunds, fraudQueue, 
   return (
     <div style={{ display: 'grid', gap: 18 }}>
       {/* Top Operator Bar */}
-      <div className="card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+      <div className="card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 14 }}>
         <div>
           <h2 className="card-title">
-            <Users size={17} /> Supervisor Approval & Escalation Dashboard
+            <Users size={16} /> Operator Sign-Off Controls
           </h2>
           <p className="card-subtitle">
-            Humans hold money and every T2 consequential action. Single-use approval tokens are enforced in the MCP tool layer.
+            T2 actions and refunds require single-use approval tokens; refunds above ₹10,000 require two distinct operators.
           </p>
         </div>
-        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-          <div>
-            <span className="label" style={{ marginBottom: 2 }}>Active Approver ID</span>
+        <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+          <div style={{ minWidth: 190 }}>
+            <span className="label">Primary Operator</span>
             <select className="select" value={approverId} onChange={(e) => setApproverId(e.target.value)}>
               <option value="supervisor-1">supervisor-1 (L2 Lead)</option>
               <option value="supervisor-2">supervisor-2 (Finance Ops)</option>
               <option value="cx-director">cx-director (Senior Approver)</option>
             </select>
           </div>
-          <div>
-            <span className="label" style={{ marginBottom: 2 }}>2nd Approver (&gt; ₹10,000)</span>
+          <div style={{ minWidth: 190 }}>
+            <span className="label">Co-Approver (&gt; ₹10,000)</span>
             <select className="select" value={secondApproverId} onChange={(e) => setSecondApproverId(e.target.value)}>
               <option value="supervisor-2">supervisor-2 (Finance Ops)</option>
               <option value="cx-director">cx-director (Senior Approver)</option>
@@ -116,27 +116,34 @@ export function SupervisorDashboard({ approvals, handoffs, refunds, fraudQueue, 
       </div>
 
       {error && (
-        <div className="badge badge-escalated" style={{ padding: '10px 14px', borderRadius: 10 }}>
-          <AlertOctagon size={15} /> {error}
+        <div className="banner banner-danger">
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <AlertOctagon size={15} /> {error}
+          </span>
         </div>
       )}
       {feedback && (
-        <div className="badge badge-resolved" style={{ padding: '10px 14px', borderRadius: 10 }}>
-          <Check size={15} /> {feedback}
+        <div className="banner banner-success">
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Check size={15} /> {feedback}
+          </span>
         </div>
       )}
 
       {/* Pending T2 Approval Cards */}
       <div className="card">
         <div className="card-header">
-          <h3 className="card-title">
-            <ShieldAlert size={16} color="#d97706" /> T2 Approval Cards ({pendingApprovals.length} pending)
-          </h3>
+          <div>
+            <h3 className="card-title">
+              <ShieldAlert size={16} color="#b45309" /> Pending T2 Approvals ({pendingApprovals.length})
+            </h3>
+            <p className="card-subtitle">Review policy citations, risk flags, and expected state transitions before signing.</p>
+          </div>
         </div>
 
         {pendingApprovals.length === 0 ? (
-          <div style={{ fontSize: 13, color: '#6b7280', padding: '14px 0' }}>
-            No pending T2 approval requests. Submit a high-value item (&gt; ₹2,000), degraded-fact case, or refund request in the Customer Portal.
+          <div style={{ fontSize: 13, color: 'var(--ink-muted)', padding: '12px 0' }}>
+            Queue clear — no pending T2 approval requests.
           </div>
         ) : (
           <div style={{ display: 'grid', gap: 14 }}>
@@ -144,20 +151,21 @@ export function SupervisorDashboard({ approvals, handoffs, refunds, fraudQueue, 
               <div
                 key={item.approval_id}
                 style={{
-                  border: '1px solid #fcd34d',
-                  background: '#fffdf7',
-                  borderRadius: 10,
-                  padding: 15,
+                  border: '1px solid var(--border-strong)',
+                  borderLeft: '3px solid #d97706',
+                  background: 'var(--surface-subtle)',
+                  borderRadius: 8,
+                  padding: 16,
                 }}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
                   <div>
-                    <span className="mono" style={{ fontWeight: 700, fontSize: 14, color: '#0f2744' }}>
+                    <span className="mono" style={{ fontWeight: 600, fontSize: 13.5, color: 'var(--ink)' }}>
                       {item.approval_id} · Ticket {item.ticket_id}
                     </span>
-                    <div style={{ fontSize: 12.5, color: '#4b5563', marginTop: 2 }}>
+                    <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)', marginTop: 3 }}>
                       Action: <strong className="mono">{item.action}</strong> · Amount:{' '}
-                      <strong>₹{item.amount.toLocaleString()}</strong> · Policy:{' '}
+                      <strong className="tabular">₹{item.amount.toLocaleString()}</strong> · Clause:{' '}
                       <span className="mono">{item.clause_id}</span> (v{item.policy_version})
                     </div>
                   </div>
@@ -165,7 +173,7 @@ export function SupervisorDashboard({ approvals, handoffs, refunds, fraudQueue, 
                     <span className="badge badge-awaiting">{item.tier}</span>
                     <span className="badge badge-awaiting">{item.status}</span>
                     {item.requires_second_approver && (
-                      <span className="badge badge-escalated">Dual Approver (&gt; ₹10,000)</span>
+                      <span className="badge badge-escalated">Dual Sign-Off (&gt; ₹10k)</span>
                     )}
                     {item.risk_flags.map((rf) => (
                       <span key={rf} className="badge badge-escalated mono">
@@ -176,12 +184,14 @@ export function SupervisorDashboard({ approvals, handoffs, refunds, fraudQueue, 
                 </div>
 
                 {item.approver_1 && (
-                  <div style={{ fontSize: 12, color: '#92400e', marginTop: 8 }}>
-                    First approval signed by <strong className="mono">{item.approver_1}</strong>. Switch Active Approver above to a different person for 2nd sign-off.
+                  <div className="banner banner-warn" style={{ marginTop: 10 }}>
+                    <span>
+                      First approval recorded by <strong className="mono">{item.approver_1}</strong>. Sign in or select a second distinct operator for co-approval.
+                    </span>
                   </div>
                 )}
 
-                <div className="grid-2" style={{ marginTop: 12 }}>
+                <div className="grid-2-equal" style={{ marginTop: 12 }}>
                   <div>
                     <div className="label">Before State (Snapshot)</div>
                     <pre className="diff-box">{JSON.stringify(item.before_state, null, 2)}</pre>
@@ -311,7 +321,7 @@ export function SupervisorDashboard({ approvals, handoffs, refunds, fraudQueue, 
       </div>
 
       {/* Department Hand-offs & Fraud Escalation Queue */}
-      <div className="grid-2">
+      <div className="grid-2-equal">
         <div className="card">
           <div className="card-header">
             <h3 className="card-title">
@@ -319,20 +329,20 @@ export function SupervisorDashboard({ approvals, handoffs, refunds, fraudQueue, 
             </h3>
           </div>
           {handoffs.length === 0 ? (
-            <div style={{ fontSize: 13, color: '#6b7280' }}>No department sub-tickets opened yet.</div>
+            <div style={{ fontSize: 13, color: 'var(--ink-muted)' }}>No department sub-tickets opened yet.</div>
           ) : (
             <div style={{ display: 'grid', gap: 10 }}>
               {handoffs.map((h) => (
-                <div key={h.handoff_id} style={{ border: '1px solid #dde3ec', borderRadius: 9, padding: 11 }}>
+                <div key={h.handoff_id} style={{ border: '1px solid var(--border)', borderRadius: 8, padding: 12 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span className="mono" style={{ fontWeight: 700, fontSize: 13 }}>
+                    <span className="mono" style={{ fontWeight: 600, fontSize: 13 }}>
                       {h.handoff_id} · {h.department}
                     </span>
                     <span className="badge badge-investigating">SLA {h.sla_hours}h</span>
                   </div>
-                  <div style={{ fontSize: 12.5, color: '#374151', marginTop: 4 }}>{h.summary}</div>
-                  <div className="mono" style={{ fontSize: 11, color: '#6b7280', marginTop: 4 }}>
-                    Ticket {h.ticket_id} · Evidence Pack: {JSON.stringify(h.evidence_pack)}
+                  <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)', marginTop: 4 }}>{h.summary}</div>
+                  <div className="mono" style={{ fontSize: 11, color: 'var(--ink-muted)', marginTop: 4 }}>
+                    Ticket {h.ticket_id} · {JSON.stringify(h.evidence_pack)}
                   </div>
                 </div>
               ))}
@@ -343,17 +353,17 @@ export function SupervisorDashboard({ approvals, handoffs, refunds, fraudQueue, 
         <div className="card">
           <div className="card-header">
             <h3 className="card-title">
-              <AlertOctagon size={16} color="#dc2626" /> Security, Fraud & Approval History
+              <AlertOctagon size={16} color="#b91c1c" /> Security, Fraud &amp; Approval Log
             </h3>
           </div>
           {fraudQueue.length === 0 && resolvedApprovals.length === 0 ? (
-            <div style={{ fontSize: 13, color: '#6b7280' }}>No escalations or finalized approvals yet.</div>
+            <div style={{ fontSize: 13, color: 'var(--ink-muted)' }}>No escalations or finalized approvals yet.</div>
           ) : (
             <div style={{ display: 'grid', gap: 8 }}>
               {fraudQueue.map((fq) => (
-                <div key={String(fq.case_id)} style={{ border: '1px solid #fecaca', background: '#fef2f2', borderRadius: 9, padding: 10 }}>
+                <div key={String(fq.case_id)} style={{ border: '1px solid var(--rose-border)', background: 'var(--rose-bg)', borderRadius: 8, padding: 11 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <span className="mono" style={{ fontWeight: 700, fontSize: 12.5 }}>
+                    <span className="mono" style={{ fontWeight: 600, fontSize: 12.5 }}>
                       {String(fq.case_id)} · {String(fq.priority)}
                     </span>
                     <span className="badge badge-escalated">
@@ -366,7 +376,7 @@ export function SupervisorDashboard({ approvals, handoffs, refunds, fraudQueue, 
                 </div>
               ))}
               {resolvedApprovals.map((a) => (
-                <div key={a.approval_id} style={{ border: '1px solid #dde3ec', borderRadius: 9, padding: 9 }}>
+                <div key={a.approval_id} style={{ border: '1px solid var(--border)', borderRadius: 8, padding: 10 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                     <span className="mono" style={{ fontSize: 12, fontWeight: 600 }}>
                       {a.approval_id} · {a.ticket_id} ({a.action})
@@ -375,7 +385,7 @@ export function SupervisorDashboard({ approvals, handoffs, refunds, fraudQueue, 
                       {a.status}
                     </span>
                   </div>
-                  <div style={{ fontSize: 11.5, color: '#4b5563', marginTop: 2 }}>
+                  <div style={{ fontSize: 11.5, color: 'var(--ink-muted)', marginTop: 2 }}>
                     Approvers: {a.approver_1 || '—'} {a.approver_2 ? `& ${a.approver_2}` : ''}
                   </div>
                 </div>
