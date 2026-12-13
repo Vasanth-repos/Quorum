@@ -11,10 +11,12 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from app.api.routes_approvals import router as approvals_router
 from app.api.routes_audit import router as audit_router
+from app.api.routes_auth import router as auth_router
 from app.api.routes_cases import router as cases_router
 from app.api.routes_chaos import router as chaos_router
 from app.api.routes_eval import router as eval_router
 from app.api.websocket import broadcaster
+from app.config import settings
 from app.db.seed import seed_enterprise_data
 from app.db.session import init_db, session_scope
 
@@ -57,12 +59,13 @@ async def _ensure_db_middleware(request: Request, call_next):
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=settings.cors_origins_list(),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
+app.include_router(auth_router)
 app.include_router(cases_router)
 app.include_router(approvals_router)
 app.include_router(chaos_router)

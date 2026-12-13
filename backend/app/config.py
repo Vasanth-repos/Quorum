@@ -62,6 +62,7 @@ class Settings(BaseSettings):
     quorum_planner_model: str = "gemini/gemini-2.5-pro"
     quorum_worker_model: str = "gemini/gemini-2.5-flash"
     quorum_fallback_model: str = "openai/gpt-4o-mini"
+    quorum_anthropic_model: str = "claude-3-5-sonnet-latest"
 
     quorum_database_url: str = Field(default_factory=_default_db_url)
     quorum_checkpoint_db: str = Field(default_factory=_default_checkpoint_db)
@@ -70,10 +71,30 @@ class Settings(BaseSettings):
     quorum_policy_pack_path: str = Field(default_factory=_default_policy_path)
     quorum_kb_dir: str = Field(default_factory=_default_kb_dir)
 
+    # Auth, RBAC & CORS
+    quorum_auth_required: bool = False
+    quorum_jwt_secret: str = "quorum-dev-jwt-secret-change-in-production"
+    quorum_jwt_ttl_minutes: int = 480
+    quorum_cors_origins: str = "*"
+
+    # Pluggable Enterprise Connectors (simulated | rest)
+    quorum_enterprise_mode: str = "simulated"
+    quorum_connector_base_url: str = ""
+    quorum_connector_api_key: str = ""
+    quorum_connector_hmac_secret: str = ""
+    quorum_connector_timeout_s: float = 10.0
+    quorum_connector_fallback_simulated: bool = True
+
     quorum_auto_replacement_limit_inr: int = 2000
     quorum_dual_approval_limit_inr: int = 10000
     quorum_duplicate_window_hours: int = 48
     quorum_duplicate_similarity_threshold: float = 0.85
+
+    def cors_origins_list(self) -> list[str]:
+        raw = (self.quorum_cors_origins or "*").strip()
+        if raw == "*":
+            return ["*"]
+        return [o.strip() for o in raw.split(",") if o.strip()]
 
     @field_validator("quorum_database_url", mode="before")
     @classmethod

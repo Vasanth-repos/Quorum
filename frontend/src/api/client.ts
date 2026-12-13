@@ -11,6 +11,38 @@ import type {
 } from '../types/quorum';
 
 const STORAGE_KEY = 'quorum_api_base';
+const TOKEN_STORAGE_KEY = 'quorum_auth_token';
+
+export interface AuthUserInfo {
+  user_id: string;
+  role: 'customer' | 'supervisor' | 'admin';
+  name: string;
+  email?: string | null;
+  authenticated?: boolean;
+  auth_required?: boolean;
+}
+
+export interface DemoAccountInfo {
+  username: string;
+  role: 'customer' | 'supervisor' | 'admin';
+  name: string;
+  email?: string | null;
+}
+
+export function getAuthToken(): string {
+  if (typeof window === 'undefined') return '';
+  return window.localStorage.getItem(TOKEN_STORAGE_KEY) || '';
+}
+
+export function setAuthToken(token: string): void {
+  if (typeof window === 'undefined') return;
+  const cleaned = token.trim();
+  if (cleaned) {
+    window.localStorage.setItem(TOKEN_STORAGE_KEY, cleaned);
+  } else {
+    window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+  }
+}
 
 export function getApiBase(): string {
   if (typeof window !== 'undefined') {
@@ -46,8 +78,10 @@ export function getWsUrl(): string {
 
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
   const fullUrl = url.startsWith('http') ? url : `${getApiBase()}${url}`;
+  const token = getAuthToken();
+  const authHeader: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
   const res = await fetch(fullUrl, {
-    headers: { 'Content-Type': 'application/json', ...(options?.headers || {}) },
+    headers: { 'Content-Type': 'application/json', ...authHeader, ...(options?.headers || {}) },
     ...options,
   });
   if (!res.ok) {
@@ -64,6 +98,14 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  health: () => request<{ status: string; service: string }>('/health'),
+  login: (username: string, passcode = 'demo') =>
+    request<{ access_token: string; token_type: string; user: AuthUserInfo }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ username, passcode }),
+    }),
+  me: () => request<AuthUserInfo>('/api/auth/me'),
+  listAccounts: () => request<DemoAccountInfo[]>('/api/auth/accounts'),
   submitCase: (payload: {
     channel: ChannelType;
     sender_email?: string;

@@ -6,6 +6,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.db.models import (
     BillingInvoice,
     CarrierShipment,
@@ -17,14 +18,12 @@ from app.db.models import (
     Ticket,
 )
 from app.services.chaos import chaos_board
-
-
-class ServiceUnavailableError(RuntimeError):
-    """Simulated HTTP 503 service outage."""
-
-
-class ServiceTimeoutError(TimeoutError):
-    """Simulated API timeout."""
+from app.services.connectors import (
+    EnterpriseConnector,
+    ServiceTimeoutError,
+    ServiceUnavailableError,
+    WebhookRESTConnector,
+)
 
 
 class SimulatedEnterpriseServices:
@@ -405,4 +404,21 @@ class SimulatedEnterpriseServices:
         }
 
 
-enterprise_services = SimulatedEnterpriseServices()
+_simulated_services = SimulatedEnterpriseServices()
+
+
+def build_enterprise_connector() -> EnterpriseConnector:
+    if settings.quorum_enterprise_mode.lower().strip() == "rest":
+        fallback = _simulated_services if settings.quorum_connector_fallback_simulated else None
+        return WebhookRESTConnector(fallback=fallback)
+    return _simulated_services
+
+
+class _EnterpriseServiceProxy:
+    """Delegates to the configured EnterpriseConnector (simulated or REST/webhook)."""
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(build_enterprise_connector(), name)
+
+
+enterprise_services: EnterpriseConnector = _EnterpriseServiceProxy()  # type: ignore[assignment]

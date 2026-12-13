@@ -13,6 +13,7 @@ from app.db.models import ApprovalRequest, CaseStateRecord, DepartmentHandoff, R
 from app.db.session import get_db
 from app.guardrails.schemas import ApprovalDecisionRequest
 from app.services.audit import append_audit_entry
+from app.services.auth import AuthUser, require_role
 from app.services.tokens import mint_approval_token, verify_and_consume_approval_token
 
 router = APIRouter(prefix="/api", tags=["approvals"])
@@ -24,7 +25,10 @@ class ReleaseRefundBody(BaseModel):
 
 
 @router.get("/approvals")
-def list_approvals(db: Session = Depends(get_db)) -> list[dict[str, Any]]:
+def list_approvals(
+    db: Session = Depends(get_db),
+    _user: AuthUser = Depends(require_role("supervisor")),
+) -> list[dict[str, Any]]:
     rows = db.query(ApprovalRequest).order_by(ApprovalRequest.created_at.desc()).all()
     return [
         {
@@ -53,7 +57,18 @@ def list_approvals(db: Session = Depends(get_db)) -> list[dict[str, Any]]:
 
 
 @router.post("/approvals/{approval_id}/decide")
-def decide_approval(approval_id: str, body: ApprovalDecisionRequest, db: Session = Depends(get_db)) -> dict[str, Any]:
+def decide_approval(
+    approval_id: str,
+    body: ApprovalDecisionRequest,
+    db: Session = Depends(get_db),
+    user: AuthUser = Depends(require_role("supervisor")),
+) -> dict[str, Any]:
+    effective_approver = user.user_id if (user.authenticated and user.role == "supervisor") else body.approver_id
+    if user.authenticated and user.role == "supervisor" and body.approver_id.strip() != user.user_id:
+        raise HTTPException(
+            status_code=403,
+            detail=f"Authenticated supervisor '{user.user_id}' cannot act as '{body.approver_id}'.",
+        )
     req = db.query(ApprovalRequest).filter(ApprovalRequest.approval_id == approval_id).first()
     if not req:
         raise HTTPException(status_code=404, detail=f"Approval request {approval_id} not found")
@@ -62,14 +77,14 @@ def decide_approval(approval_id: str, body: ApprovalDecisionRequest, db: Session
 
     if body.decision == "reject":
         req.status = "REJECTED"
-        req.approver_1 = req.approver_1 or body.approver_id
+        req.approver_1 = req.approver_1 or effective_approver
         req.decision_note = body.note or "Rejected by human supervisor."
         req.resolved_at = datetime.now(timezone.utc)
         append_audit_entry(
             db,
             case_id=req.case_id,
             entry_type="APPROVAL",
-            payload={"approval_id": approval_id, "decision": "reject", "approver": body.approver_id, "note": req.decision_note},
+            payload={"approval_id": approval_id, "decision": "reject", "approver": effective_approver, "note": req.decision_note},
         )
         db.commit()
         case_summary = get_orchestrator().resume_with_approval(
@@ -93,7 +108,7 @@ def decide_approval(approval_id: str, body: ApprovalDecisionRequest, db: Session
     # Dual-approver check (> ₹10,000)
     if req.requires_second_approver:
         if not req.approver_1:
-            req.approver_1 = body.approver_id
+            req.approver_1 = effective_approver
             req.status = "FIRST_APPROVED"
             req.decision_note = body.note or "First approval recorded."
             append_audit_entry(
@@ -108,14 +123,14 @@ def decide_approval(approval_id: str, body: ApprovalDecisionRequest, db: Session
                 "approval_status": "FIRST_APPROVED",
                 "message": "First approval recorded; awaiting second distinct approver (> ₹10,000).",
             }
-        if body.approver_id.strip() == req.approver_1.strip():
+        if effective_approver.strip() == req.approver_1.strip():
             raise HTTPException(
                 status_code=400,
                 detail="Second approver must be a different person from the first approver.",
             )
-        req.approver_2 = body.approver_id
+        req.approver_2 = effective_approver
     else:
-        req.approver_1 = body.approver_id
+        req.approver_1 = effective_approver
 
     req.status = "APPROVED"
     req.decision_note = body.note or "Approved by supervisor."
@@ -155,7 +170,10 @@ def decide_approval(approval_id: str, body: ApprovalDecisionRequest, db: Session
 
 
 @router.get("/handoffs")
-def list_handoffs(db: Session = Depends(get_db)) -> list[dict[str, Any]]:
+def list_handoffs(
+    db: Session = Depends(get_db),
+    _user: AuthUser = Depends(require_role("supervisor")),
+) -> list[dict[str, Any]]:
     rows = db.query(DepartmentHandoff).order_by(DepartmentHandoff.created_at.desc()).all()
     return [
         {
@@ -173,7 +191,10 @@ def list_handoffs(db: Session = Depends(get_db)) -> list[dict[str, Any]]:
 
 
 @router.get("/refunds")
-def list_refund_drafts(db: Session = Depends(get_db)) -> list[dict[str, Any]]:
+def list_refund_drafts(
+    db: Session = Depends(get_db),
+    _user: AuthUser = Depends(require_role("supervisor")),
+) -> list[dict[str, Any]]:
     rows = db.query(RefundDraft).order_by(RefundDraft.created_at.desc()).all()
     return [
         {
@@ -194,8 +215,18 @@ def list_refund_drafts(db: Session = Depends(get_db)) -> list[dict[str, Any]]:
 
 
 @router.post("/refunds/{refund_id}/release")
-def human_release_refund(refund_id: str, body: ReleaseRefundBody, db: Session = Depends(get_db)) -> dict[str, Any]:
+def human_release_refund(
+    refund_id: str,
+    body: ReleaseRefundBody,
+    db: Session = Depends(get_db),
+    user: AuthUser = Depends(require_role("supervisor")),
+) -> dict[str, Any]:
     """Human-only fund release endpoint. Agents have no tool for this."""
+    if user.authenticated and user.role == "supervisor" and body.approver_id.strip() != user.user_id:
+        raise HTTPException(
+            status_code=403,
+            detail=f"Authenticated supervisor '{user.user_id}' cannot release on behalf of '{body.approver_id}'.",
+        )
     rec = db.query(RefundDraft).filter(RefundDraft.refund_id == refund_id).first()
     if not rec:
         raise HTTPException(status_code=404, detail=f"Refund draft {refund_id} not found")
@@ -244,7 +275,10 @@ def human_release_refund(refund_id: str, body: ReleaseRefundBody, db: Session = 
 
 
 @router.get("/fraud-queue")
-def list_fraud_and_escalations(db: Session = Depends(get_db)) -> list[dict[str, Any]]:
+def list_fraud_and_escalations(
+    db: Session = Depends(get_db),
+    _user: AuthUser = Depends(require_role("supervisor")),
+) -> list[dict[str, Any]]:
     cases = (
         db.query(CaseStateRecord)
         .filter((CaseStateRecord.fraud_flagged.is_(True)) | (CaseStateRecord.status == "ESCALATED"))

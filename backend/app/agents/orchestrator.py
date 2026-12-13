@@ -715,9 +715,40 @@ class QuorumOrchestrator:
     """Manages graph lifecycle, checkpointing (Postgres or SQLite), duplicate linking, and resume calls."""
 
     def __init__(self) -> None:
-        self._conn = sqlite3.connect(settings.quorum_checkpoint_db, check_same_thread=False)
-        self._checkpointer = SqliteSaver(self._conn)
+        self._pg_pool: Any = None
+        self._conn: sqlite3.Connection | None = None
+        self._checkpointer = self._init_checkpointer()
         self.graph = build_quorum_graph(self._checkpointer)
+
+    def _init_checkpointer(self) -> Any:
+        db_url = settings.quorum_database_url
+        if db_url.startswith("postgresql"):
+            try:
+                from langgraph.checkpoint.postgres import PostgresSaver
+                from psycopg.rows import dict_row
+                from psycopg_pool import ConnectionPool
+
+                pg_conninfo = db_url.replace("postgresql+psycopg://", "postgresql://", 1)
+                self._pg_pool = ConnectionPool(
+                    conninfo=pg_conninfo,
+                    min_size=1,
+                    max_size=5,
+                    kwargs={"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row},
+                    open=True,
+                )
+                saver = PostgresSaver(self._pg_pool)
+                saver.setup()
+                return saver
+            except Exception:
+                if self._pg_pool is not None:
+                    try:
+                        self._pg_pool.close()
+                    except Exception:
+                        pass
+                    self._pg_pool = None
+
+        self._conn = sqlite3.connect(settings.quorum_checkpoint_db, check_same_thread=False)
+        return SqliteSaver(self._conn)
 
     def submit_inbound_message(self, req: InboundMessageRequest) -> dict[str, Any]:
         entities = extract_entities(

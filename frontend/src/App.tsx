@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Cpu, Link2, MessageSquare, ShieldAlert } from 'lucide-react';
-import { api, getApiBase, getWsUrl, setApiBase } from './api/client';
+import { Cpu, Link2, MessageSquare, ShieldAlert, UserCheck } from 'lucide-react';
+import {
+  api,
+  type AuthUserInfo,
+  type DemoAccountInfo,
+  getApiBase,
+  getWsUrl,
+  setApiBase,
+  setAuthToken,
+} from './api/client';
 import { CommandCentre } from './components/CommandCentre';
 import { CustomerPortal } from './components/CustomerPortal';
 import { SupervisorDashboard } from './components/SupervisorDashboard';
@@ -32,39 +40,67 @@ export default function App() {
   const [wsConnected, setWsConnected] = useState(false);
   const [backendConnected, setBackendConnected] = useState(true);
   const [apiInput, setApiInput] = useState(() => getApiBase());
+  const [currentUser, setCurrentUser] = useState<AuthUserInfo | null>(null);
+  const [demoAccounts, setDemoAccounts] = useState<DemoAccountInfo[]>([]);
+  const [authError, setAuthError] = useState<string | null>(null);
 
   const loadAll = useCallback(async (focusCaseId?: string) => {
     try {
+      await api.health();
+      setBackendConnected(true);
+    } catch {
+      setBackendConnected(false);
+      return;
+    }
+
+    try {
+      const [meData, accountsData] = await Promise.all([
+        api.me().catch(() => null),
+        api.listAccounts().catch(() => [] as DemoAccountInfo[]),
+      ]);
+      setDemoAccounts(accountsData);
+      if (!meData) {
+        setCurrentUser(null);
+        setAuthError('Authentication required. Select a demo role to sign in.');
+        return;
+      }
+      setAuthError(null);
+      setCurrentUser(meData);
+
+      const role = meData.role;
+      const canSupervisor = role === 'supervisor' || role === 'admin';
+      const canAdmin = role === 'admin';
+
       const [
         casesData,
+        eventsData,
         approvalsData,
         handoffsData,
         refundsData,
         fraudData,
-        chaosData,
         receiptsData,
-        eventsData,
+        chaosData,
         evalData,
       ] = await Promise.all([
         api.listCases(),
-        api.listApprovals(),
-        api.listHandoffs(),
-        api.listRefunds(),
-        api.listFraudQueue(),
-        api.getChaos(),
-        api.listReceipts(),
         api.recentEvents(),
-        api.getEval(),
+        canSupervisor ? api.listApprovals() : Promise.resolve([] as ApprovalItem[]),
+        canSupervisor ? api.listHandoffs() : Promise.resolve([] as HandoffItem[]),
+        canSupervisor ? api.listRefunds() : Promise.resolve([] as RefundDraftItem[]),
+        canSupervisor ? api.listFraudQueue() : Promise.resolve([] as Array<Record<string, unknown>>),
+        canSupervisor ? api.listReceipts() : Promise.resolve([] as ProofReceipt[]),
+        canAdmin ? api.getChaos() : Promise.resolve(null),
+        canAdmin ? api.getEval() : Promise.resolve(null),
       ]);
-      setBackendConnected(true);
+
       setCases(casesData);
+      setLiveEvents(eventsData);
       setApprovals(approvalsData);
       setHandoffs(handoffsData);
       setRefunds(refundsData);
       setFraudQueue(fraudData);
-      setChaos(chaosData);
       setReceipts(receiptsData);
-      setLiveEvents(eventsData);
+      setChaos(chaosData);
       setEvalReport(evalData);
 
       const targetId = focusCaseId || selectedCase?.case_id || casesData[0]?.case_id;
@@ -73,13 +109,35 @@ export default function App() {
           const detail = await api.getCase(targetId);
           setSelectedCase(detail);
         } catch {
-          // ignore missing
+          setSelectedCase(null);
         }
+      } else {
+        setSelectedCase(null);
       }
-    } catch {
-      setBackendConnected(false);
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Unable to fetch workspace data');
     }
   }, [selectedCase?.case_id]);
+
+  const handleSwitchAccount = async (username: string) => {
+    setAuthError(null);
+    if (!username) {
+      setAuthToken('');
+      setSelectedCase(null);
+      await loadAll();
+      return;
+    }
+    try {
+      const res = await api.login(username, 'demo');
+      setAuthToken(res.access_token);
+      setSelectedCase(null);
+      if (res.user.role === 'customer') setTab('portal');
+      if (res.user.role === 'supervisor' && tab === 'command') setTab('supervisor');
+      await loadAll();
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Sign-in failed');
+    }
+  };
 
   useEffect(() => {
     void loadAll();
@@ -113,6 +171,15 @@ export default function App() {
     };
   }, [backendConnected, loadAll]);
 
+  // Serverless / Vercel live polling fallback when WebSocket telemetry is inactive
+  useEffect(() => {
+    if (!backendConnected || wsConnected) return;
+    const timer = window.setInterval(() => {
+      void loadAll();
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [backendConnected, wsConnected, loadAll]);
+
   const handleSelectCase = async (caseId: string) => {
     const detail = await api.getCase(caseId);
     setSelectedCase(detail);
@@ -121,6 +188,9 @@ export default function App() {
   const pendingApprovalCount = approvals.filter(
     (a) => a.status === 'PENDING' || a.status === 'FIRST_APPROVED'
   ).length;
+  const activeRole = currentUser?.role || 'customer';
+  const canSupervisor = activeRole === 'supervisor' || activeRole === 'admin';
+  const canAdmin = activeRole === 'admin';
 
   return (
     <div className="app-shell">
@@ -142,30 +212,105 @@ export default function App() {
           >
             <MessageSquare size={15} /> Customer Portal
           </button>
-          <button
-            className={`nav-tab ${tab === 'supervisor' ? 'active' : ''}`}
-            onClick={() => setTab('supervisor')}
-          >
-            <ShieldAlert size={15} /> Supervisor Dashboard
-            {pendingApprovalCount > 0 && <span className="nav-badge">{pendingApprovalCount}</span>}
-          </button>
-          <button
-            className={`nav-tab ${tab === 'command' ? 'active' : ''}`}
-            onClick={() => setTab('command')}
-          >
-            <Cpu size={15} /> Glass-Box Command Centre
-          </button>
+          {canSupervisor && (
+            <button
+              className={`nav-tab ${tab === 'supervisor' ? 'active' : ''}`}
+              onClick={() => setTab('supervisor')}
+            >
+              <ShieldAlert size={15} /> Supervisor Dashboard
+              {pendingApprovalCount > 0 && <span className="nav-badge">{pendingApprovalCount}</span>}
+            </button>
+          )}
+          {canAdmin && (
+            <button
+              className={`nav-tab ${tab === 'command' ? 'active' : ''}`}
+              onClick={() => setTab('command')}
+            >
+              <Cpu size={15} /> Glass-Box Command Centre
+            </button>
+          )}
         </nav>
 
-        <div className="status-pill-live">
-          <span className="dot-pulse" style={{ background: backendConnected ? '#34d399' : '#fbbf24' }} />
-          {!backendConnected
-            ? 'Static UI (Connect Backend)'
-            : wsConnected
-            ? 'Live Telemetry Connected'
-            : 'API Connected'}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          {backendConnected && demoAccounts.length > 0 && (
+            <label
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                fontSize: 12,
+                color: '#e2e8f0',
+                background: 'rgba(255,255,255,0.08)',
+                padding: '4px 9px',
+                borderRadius: 999,
+                border: '1px solid rgba(255,255,255,0.16)',
+              }}
+            >
+              <UserCheck size={13} />
+              <select
+                aria-label="Active Quorum role"
+                value={currentUser?.authenticated ? currentUser.user_id : ''}
+                onChange={(e) => void handleSwitchAccount(e.target.value)}
+                style={{
+                  background: 'transparent',
+                  color: '#ffffff',
+                  border: 'none',
+                  fontSize: 12,
+                  outline: 'none',
+                  cursor: 'pointer',
+                }}
+              >
+                {!currentUser?.auth_required && (
+                  <option value="" style={{ color: '#0f172a' }}>
+                    Demo Operator (Open Admin)
+                  </option>
+                )}
+                {demoAccounts.map((acct) => (
+                  <option key={acct.username} value={acct.username} style={{ color: '#0f172a' }}>
+                    {acct.name} ({acct.role})
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+
+          <div className="status-pill-live">
+            <span className="dot-pulse" style={{ background: backendConnected ? '#34d399' : '#fbbf24' }} />
+            {!backendConnected
+              ? 'Static UI (Connect Backend)'
+              : wsConnected
+              ? 'Live Telemetry (WS)'
+              : 'Live Polling (4s)'}
+          </div>
         </div>
       </header>
+
+      {backendConnected && authError && (
+        <div
+          style={{
+            background: '#fef2f2',
+            borderBottom: '1px solid #fecaca',
+            padding: '8px 24px',
+            fontSize: 12.5,
+            color: '#991b1b',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+          }}
+        >
+          <span>{authError}</span>
+          {demoAccounts.length > 0 && (
+            <button
+              className="btn btn-sm btn-primary"
+              type="button"
+              onClick={() => void handleSwitchAccount('admin-1')}
+            >
+              Sign in as Admin
+            </button>
+          )}
+        </div>
+      )}
 
       {!backendConnected && (
         <div
@@ -225,6 +370,7 @@ export default function App() {
             handoffs={handoffs}
             refunds={refunds}
             fraudQueue={fraudQueue}
+            currentUser={currentUser}
             onRefresh={loadAll}
           />
         )}

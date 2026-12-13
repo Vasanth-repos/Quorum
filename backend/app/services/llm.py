@@ -61,9 +61,79 @@ class LLMGateway:
 
         return self._deterministic_classify(subject=subject, raw_text=raw_text, attachments=attachments or [])
 
-    def _litellm_classify(self, *, subject: str, raw_text: str) -> ClassificationOutput:
+    def _call_live_llm(self, *, prompt: str, json_mode: bool = True) -> str:
         import httpx
 
+        if settings.gemini_api_key.strip():
+            try:
+                model_id = settings.quorum_worker_model.split("/", 1)[-1]
+                gen_cfg: dict[str, object] = {"temperature": 0.0}
+                if json_mode:
+                    gen_cfg["responseMimeType"] = "application/json"
+                r = httpx.post(
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{model_id}:generateContent",
+                    params={"key": settings.gemini_api_key.strip()},
+                    json={
+                        "contents": [{"parts": [{"text": prompt}]}],
+                        "generationConfig": gen_cfg,
+                    },
+                    timeout=15.0,
+                )
+                r.raise_for_status()
+                return r.json()["candidates"][0]["content"]["parts"][0]["text"]
+            except Exception:
+                pass
+
+        if settings.openai_api_key.strip():
+            try:
+                model_id = settings.quorum_fallback_model.split("/", 1)[-1]
+                body: dict[str, object] = {
+                    "model": model_id,
+                    "messages": [{"role": "user", "content": prompt}],
+                    "temperature": 0.0,
+                }
+                if json_mode:
+                    body["response_format"] = {"type": "json_object"}
+                r = httpx.post(
+                    "https://api.openai.com/v1/chat/completions",
+                    headers={"Authorization": f"Bearer {settings.openai_api_key.strip()}"},
+                    json=body,
+                    timeout=15.0,
+                )
+                r.raise_for_status()
+                return r.json()["choices"][0]["message"]["content"]
+            except Exception:
+                pass
+
+        if settings.anthropic_api_key.strip():
+            try:
+                model_id = settings.quorum_anthropic_model.split("/", 1)[-1]
+                r = httpx.post(
+                    "https://api.anthropic.com/v1/messages",
+                    headers={
+                        "x-api-key": settings.anthropic_api_key.strip(),
+                        "anthropic-version": "2023-06-01",
+                        "content-type": "application/json",
+                    },
+                    json={
+                        "model": model_id,
+                        "max_tokens": 600,
+                        "temperature": 0.0,
+                        "messages": [{"role": "user", "content": prompt}],
+                    },
+                    timeout=15.0,
+                )
+                r.raise_for_status()
+                blocks = r.json().get("content", [])
+                text = "".join(b.get("text", "") for b in blocks if b.get("type") == "text")
+                if text.strip():
+                    return text.strip()
+            except Exception:
+                pass
+
+        raise RuntimeError("All live LLM providers failed")
+
+    def _litellm_classify(self, *, subject: str, raw_text: str) -> ClassificationOutput:
         safe_subject = redact_pii_text(subject)
         safe_body = redact_pii_text(raw_text)
         prompt = (
@@ -74,47 +144,11 @@ class LLMGateway:
             "profile_or_address_update, account_access, technical_troubleshooting, general_inquiry.\n"
             f"Subject: {safe_subject}\nBody: {safe_body}"
         )
-
-        # Prefer lightweight HTTP calls to keep serverless bundle under Vercel limits; fall back cleanly.
-        if settings.gemini_api_key.strip():
-            try:
-                model_id = settings.quorum_worker_model.split("/", 1)[-1]
-                r = httpx.post(
-                    f"https://generativelanguage.googleapis.com/v1beta/models/{model_id}:generateContent",
-                    params={"key": settings.gemini_api_key.strip()},
-                    json={
-                        "contents": [{"parts": [{"text": prompt}]}],
-                        "generationConfig": {"responseMimeType": "application/json", "temperature": 0.0},
-                    },
-                    timeout=15.0,
-                )
-                r.raise_for_status()
-                text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
-                return ClassificationOutput.model_validate(json.loads(text))
-            except Exception:
-                pass
-
-        if settings.openai_api_key.strip():
-            try:
-                model_id = settings.quorum_fallback_model.split("/", 1)[-1]
-                r = httpx.post(
-                    "https://api.openai.com/v1/chat/completions",
-                    headers={"Authorization": f"Bearer {settings.openai_api_key.strip()}"},
-                    json={
-                        "model": model_id,
-                        "messages": [{"role": "user", "content": prompt}],
-                        "response_format": {"type": "json_object"},
-                        "temperature": 0.0,
-                    },
-                    timeout=15.0,
-                )
-                r.raise_for_status()
-                text = r.json()["choices"][0]["message"]["content"]
-                return ClassificationOutput.model_validate(json.loads(text))
-            except Exception:
-                pass
-
-        raise RuntimeError("All live LLM classification providers failed")
+        raw = self._call_live_llm(prompt=prompt, json_mode=True)
+        cleaned = raw.strip()
+        if cleaned.startswith("```"):
+            cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", cleaned, flags=re.DOTALL).strip()
+        return ClassificationOutput.model_validate(json.loads(cleaned))
 
     def _deterministic_classify(
         self,

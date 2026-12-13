@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   AlertOctagon,
   Banknote,
@@ -9,7 +9,7 @@ import {
   Users,
   XCircle,
 } from 'lucide-react';
-import { api } from '../api/client';
+import { api, type AuthUserInfo } from '../api/client';
 import type { ApprovalItem, HandoffItem, RefundDraftItem } from '../types/quorum';
 
 interface Props {
@@ -17,10 +17,11 @@ interface Props {
   handoffs: HandoffItem[];
   refunds: RefundDraftItem[];
   fraudQueue: Array<Record<string, unknown>>;
+  currentUser?: AuthUserInfo | null;
   onRefresh: (focusCaseId?: string) => Promise<void>;
 }
 
-export function SupervisorDashboard({ approvals, handoffs, refunds, fraudQueue, onRefresh }: Props) {
+export function SupervisorDashboard({ approvals, handoffs, refunds, fraudQueue, currentUser, onRefresh }: Props) {
   const [approverId, setApproverId] = useState('supervisor-1');
   const [secondApproverId, setSecondApproverId] = useState('supervisor-2');
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -29,6 +30,12 @@ export function SupervisorDashboard({ approvals, handoffs, refunds, fraudQueue, 
   const [note, setNote] = useState('');
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (currentUser?.authenticated && currentUser.role === 'supervisor') {
+      setApproverId(currentUser.user_id);
+    }
+  }, [currentUser?.authenticated, currentUser?.role, currentUser?.user_id]);
 
   const handleDecision = async (item: ApprovalItem, decision: 'approve' | 'reject' | 'edit') => {
     setBusyId(item.approval_id);
