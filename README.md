@@ -1,54 +1,86 @@
-# Quorum — Autonomous Support Resolution Agent (GENISYS '27 · PS04)
+# Quorum — Autonomous Support Resolution Agent
 
-> **Don't just answer complaints. Resolve them, and prove it.**
+> **Investigate across enterprise systems, authorize deterministically, verify outcomes via read-back, and prove every resolution.**
 
-Quorum is a planning multi-agent customer support workforce built on **LangGraph**, **FastAPI**, **MCP (Model Context Protocol)**, **deterministic YAML Policy-as-Code**, **PostgreSQL/pgvector (with SQLite local mode)**, **Redis case locks**, and a **3-view React + React Flow console**.
+> **Status Notice (Phase 01 Foundation Complete — Pre-Production):** Quorum is **not yet production-ready**. Phase 01 established the maintainable monorepo foundation (`apps/api`, `apps/worker`, `apps/web`, `packages/contracts`, `integrations`, `policies`, `infrastructure`, `tests`). Business agent workflows are **not** wired into `apps/*` yet (the baseline prototype remains preserved in `backend/` and `frontend/` for phased migration in Phases 02–04). See [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md).
 
-## Core Guarantees
-1. **The LLM proposes; deterministic rules decide** — Versioned YAML policy rules (`policy_pack/quorum_demo.yaml`, v`2026.12-demo`) evaluate eligibility and permission tiers (`T0`, `T1`, `T2`) on raw system facts with citable clause IDs.
-2. **Act only through gated MCP tools** — Every action routes through `MCPToolGateway` with per-agent allow-lists, Pydantic argument validation, mandatory idempotency keys, and tool-layer T2 single-use approval token checks. Agents have **no tool to release money**.
-3. **Prove, don't assume** — An independent `Verifier` agent reads back the after-state from the source system, verifies the `before → after` diff against the expected post-condition, and writes a tamper-evident SHA-256 hash-chained **Resolution Proof Receipt**.
-4. **Humans hold money and high-risk changes** — Refunds are staged strictly as drafts (`stage_refund_draft`), require a single-use human approval token bound to `(case_id, action, amount)`, and require **two distinct approvers** above `₹10,000`.
-5. **Failure is a state, not a crash** — Bounded tool retries (`max 3`), circuit breakers (`OMS 503` fallback reconstruction from Billing + Carrier tagged `facts_degraded=true`), LangGraph `interrupt()`/`resume` pauses (`AWAITING_CUSTOMER`, `AWAITING_APPROVAL`), and bounded re-planning (`max 2`).
+---
 
-## Three Views
-- **Customer Portal**: Submit via Email, Live Chat, Web Form, or Ticket API; live status timeline; OTP verification; inline missing-info follow-up.
-- **Supervisor Approval Dashboard**: T2 approval cards with policy citations, risk flags, `before → after` state previews, dual-approver UX (`> ₹10,000`), human-only Refund Release, Department Hand-offs (`Logistics Ops`, `Tier-2 Engineering`, `Human Fraud Review`).
-- **Glass-Box Command Centre**: Live React Flow agent graph, MCP tool call & latency telemetry, **Chaos Switchboard** (`OMS 503`, `Payment API timeout`, `Identity mismatch`, `High-value item`, `Missing order ID`, `Prompt-injection email`), tamper-evident Resolution Proof Ledger + hash-chain verifier, and the **200-ticket `pass^3` Evaluation Suite**.
+## Monorepo Layout
 
-## Quick Start
+| Path | Purpose |
+| :--- | :--- |
+| `apps/api` | FastAPI service, typed settings, SQLAlchemy + Alembic migrations, JSON logs, correlation/request IDs, error envelope, `/health/live`, `/health/ready`, `/api/v1` |
+| `apps/worker` | Celery worker (`quorum_worker`) connected to Redis for background job execution |
+| `apps/web` | React + Vite + TypeScript + Tailwind CSS foundation UI with ESLint & Vitest |
+| `packages/contracts` | Shared Python Pydantic & TypeScript API/event contracts |
+| `integrations` | `EnterpriseAdapter` boundary and S3-compatible `S3StorageClient` |
+| `policies` | Version-controlled YAML policy packs (`quorum_demo.yaml`) & Pydantic schema loader |
+| `infrastructure` | ARM64/AMD64 Dockerfiles (`docker/`), Postgres init (`postgres/`), Compose (`compose/docker-compose.yml`) |
+| `tests` | Monorepo `unit/`, `integration/`, and `e2e/` Pytest suites |
+| `docs` | Canonical product, architecture, security, data, API, agent, policy, threat, test, roadmap, and ADR docs |
 
-### Option A: Docker Compose (full stack)
-```bash
-docker compose up --build
-```
-- UI: `http://localhost:5173`
-- API & Docs: `http://localhost:8000/docs`
-- Prometheus: `http://localhost:9090` · Grafana: `http://localhost:3000`
+---
 
-### Option B: Run Pre-Built GitHub Container Registry (GHCR) Images
-```bash
-docker compose -f docker-compose.prod.yml up
-```
+## Clean Checkout Setup & Verification
 
-### Option C: GitHub CI/CD & GitHub Pages
-- **CI** (`.github/workflows/ci.yml`): Runs `ruff`, `pytest` (including the 200-ticket `pass^3` suite), frontend `tsc && vite build`, and Compose validation on every push to `main`.
-- **Container Registry** (`.github/workflows/docker-ghcr.yml`): Publishes `ghcr.io/vasanth-repos/quorum-backend:latest` and `ghcr.io/vasanth-repos/quorum-frontend:latest`.
-- **GitHub Pages** (`.github/workflows/pages.yml`): Builds and deploys the static 3-view React UI to `https://vasanth-repos.github.io/Quorum/` (enable **Settings → Pages → Source: GitHub Actions** once in the repo settings; connect any live backend URL via `?api=https://...` or the top banner).
-
-### Option B: Local Dev (Windows / Python `.venv`)
+### 1. Environment Configuration
 ```powershell
-# Backend
-cd c:\Quorum\backend
-c:\Quorum\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
-
-# Frontend (new terminal)
-cd c:\Quorum\frontend
-npm run dev
+Copy-Item .env.example .env
 ```
+*(Never commit `.env` or real credentials.)*
 
-### Run Automated Tests & 200-Ticket `pass^3` Evaluation
+### 2. Docker Compose (PostgreSQL + pgvector, Redis, MinIO S3, Migrate, API, Worker, Web)
+```bash
+docker compose -f infrastructure/compose/docker-compose.yml up --build
+```
+- Web UI: `http://localhost:5173`
+- API OpenAPI Docs: `http://localhost:8000/docs` (spec at `/api/v1/openapi.json`)
+- MinIO Console: `http://localhost:9001`
+
+### 3. Local Development (Windows / Python `.venv` + Node 22)
 ```powershell
-cd c:\Quorum\backend
-c:\Quorum\.venv\Scripts\python.exe -m pytest -v
+# Python environment & locked dependencies
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r apps\api\requirements.lock -r requirements-dev.txt
+.\.venv\Scripts\python.exe -m pip install --no-deps -e .\packages\contracts -e .\integrations -e .\policies -e .\apps\api -e .\apps\worker
+
+# Database migrations
+cd apps\api
+..\..\.venv\Scripts\python.exe -m alembic upgrade head
+cd ..\..
+
+# Python lint, formatting, typecheck, and tests
+.\.venv\Scripts\python.exe -m ruff format --check packages integrations policies apps/api apps/worker tests
+.\.venv\Scripts\python.exe -m ruff check packages integrations policies apps/api apps/worker tests
+.\.venv\Scripts\python.exe -m mypy
+.\.venv\Scripts\python.exe -m pytest -v tests
+
+# Frontend checks (apps/web)
+cd apps\web
+npm ci
+npm run lint
+npm run typecheck
+npm test
+npm run build
 ```
+
+*(Note on Windows Celery: run Celery locally with `--pool=solo`, e.g., `celery -A quorum_worker.celery_app:celery_app worker --pool=solo --loglevel=INFO`, or use Docker/WSL2.)*
+
+---
+
+## Documentation Index
+
+- [AGENTS.md](AGENTS.md)
+- [docs/PRODUCT_REQUIREMENTS.md](docs/PRODUCT_REQUIREMENTS.md)
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md)
+- [docs/DATA_MODEL.md](docs/DATA_MODEL.md)
+- [docs/API_CONTRACTS.md](docs/API_CONTRACTS.md)
+- [docs/AGENT_CONTRACTS.md](docs/AGENT_CONTRACTS.md)
+- [docs/POLICY_MODEL.md](docs/POLICY_MODEL.md)
+- [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md)
+- [docs/TEST_STRATEGY.md](docs/TEST_STRATEGY.md)
+- [docs/IMPLEMENTATION_ROADMAP.md](docs/IMPLEMENTATION_ROADMAP.md)
+- [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md)
+- [docs/adr/](docs/adr/README.md)

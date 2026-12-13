@@ -9,6 +9,9 @@ __pycache__/
 .env
 node_modules/
 frontend/dist/
+apps/web/dist/
+*.egg-info/
+.mypy_cache/
 .pytest_cache/
 .ruff_cache/
 htmlcov/

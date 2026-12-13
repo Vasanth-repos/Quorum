@@ -1,0 +1,6 @@
+pytest>=9.0.0
+pytest-asyncio>=1.0.0
+ruff>=0.17.0
+mypy>=1.13.0
+types-PyYAML>=6.0.12
+types-redis>=4.6.0

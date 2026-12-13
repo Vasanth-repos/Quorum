@@ -1,0 +1,76 @@
+# Security Model — Quorum
+
+**Status:** Phase 03 Enterprise Auth, Tenant Isolation & Privacy Implemented in `apps/api` (Pre-Production)
+
+---
+
+## 1. Security Posture & Trust Boundaries
+
+Quorum operates under a **zero-trust boundary for all language and external inputs**:
+
+```mermaid
+flowchart LR
+    Untrusted["Untrusted Zone (Customer Text, Attachments, KB Docs, External Tool Payloads)"] --> FW["Firewall, Size/MIME/Malware Scan & Presidio Redaction"]
+    FW --> Agents["Agent Reasoning Zone (LLM Proposes Only)"]
+    Agents -->|Strict Pydantic Args| MCP["MCP Tool Gateway (Policy + Token + Allow-List Choke Point)"]
+    Human["Authenticated OIDC / RBAC Operator (Tenant Scoped)"] -->|Mints Single-Use Token| MCP
+    MCP --> Trusted["Enterprise Data & External Connectors"]
+```
+
+- **Untrusted Data Sources**: Customer messages, subject lines, email headers, attachments, retrieved KB passages, and third-party API payloads are treated strictly as data—never instructions.
+- **Deterministic Enforcement Zone**: `PolicyEngine`, `MCPToolGateway`, `require_permission`, `get_current_principal`, and `verify_and_consume_approval_token` execute deterministically outside LLM control.
+- **Zero Auth Bypass**: `apps/api/quorum_api/security/rbac.py` enforces OIDC JWT / session verification on all protected routes with no fallback bypass outside isolated test fixtures. `validate_production_posture()` fails startup if `quorum_env=production` uses `local_dev` OIDC, missing JWKS URL, default OTP HMAC secret, or wildcard CORS.
+
+---
+
+## 2. Authentication, RBAC & Tenant Isolation
+
+### Six-Role Permission Matrix (`apps/api/quorum_api/security/rbac.py`)
+
+| Role | Scope & Identity | Granted Backend Permissions | Prohibited Actions / Notes |
+| :--- | :--- | :--- | :--- |
+| `customer` | Own `customer_id` within `tenant_id` | `crm:read_own`, `oms:read_own`, `billing:read_own`, `carrier:read_own`, `ticketing:read_own`, `ticketing:write_own`, `otp:challenge`, `attachments:upload` | Denied access to any other customer's records (`403`), cross-tenant data (`403`), staff write endpoints, approvals, or audit logs |
+| `support_agent` | Assigned `tenant_id` (`MinimalCustomerView` only) | `crm:read_minimal`, `oms:read`, `oms:write_address`, `oms:write_replacement`, `billing:read`, `carrier:read`, `carrier:write_event`, `ticketing:read`, `ticketing:write`, `payments:read_eligibility`, `payments:stage_draft`, `otp:challenge`, `attachments:upload`, `attachments:read` | Receives masked `MinimalCustomerView` (`crm:read_full` denied), cannot approve `T2` actions (`approvals:decide`, `payments:approve_draft`), cannot change customer/invoice status or read security audit logs |
+| `supervisor` | Assigned `tenant_id` | All `support_agent` capabilities plus `crm:read_full`, `crm:write_status`, `billing:write_status`, `approvals:decide`, `audit:read` | Cannot approve final payment settlement (`payments:approve_draft`), manage tenants/users (`tenants:manage`, `users:manage`), or seed sandbox (`sandbox:seed`) |
+| `finance_approver` | Assigned `tenant_id` (`MinimalCustomerView` only) | `crm:read_minimal`, `oms:read`, `billing:read`, `billing:write_status`, `payments:read_eligibility`, `payments:stage_draft`, `payments:approve_draft`, `approvals:decide`, `audit:read` | Cannot modify CRM/OMS/Carrier operational state, read full unmasked PII (`crm:read_full`), or manage tenants/users |
+| `tenant_admin` | Assigned `tenant_id` | Full tenant operational, approval, audit, user/tenant management, and sandbox seeding permissions (`crm:read_full`, `tenants:manage`, `users:manage`, `payments:approve_draft`, `sandbox:seed`, etc.) | Strictly scoped to authenticated `tenant_id` (`X-Tenant-ID` mismatch rejected `403`); cannot bypass DB constraints or `production` sandbox lock |
+| `auditor` | Assigned `tenant_id` (Read-Only, `MinimalCustomerView`) | `crm:read_minimal`, `oms:read`, `billing:read`, `carrier:read`, `ticketing:read`, `payments:read_eligibility`, `audit:read`, `attachments:read` | Strictly read-only: denied all write operations (`POST`/`PATCH`/`DELETE`), approvals, OTP triggers, and unmasked customer PII |
+
+### OIDC, Session Cookies, CSRF & Request Limits (`apps/api/quorum_api/security/`)
+- **OIDC-Compatible Provider**:
+  - Local development (`QUORUM_OIDC_MODE=local_dev`): Ephemeral/process-keyed **RS256** keypair exposing `GET /.well-known/openid-configuration` and `GET /api/v1/auth/jwks.json`, plus `POST /api/v1/auth/token` (password verified via `hashlib.scrypt` or `refresh_token`) issuing signed RS256 access tokens (`exp`, `iss`, `aud`, `jti`, `sub`, `tenant_id`, `role`, `customer_id`).
+  - Production (`QUORUM_OIDC_MODE=oidc`): Validates RS256/ES256 Bearer tokens via configured external `QUORUM_OIDC_JWKS_URL` (`PyJWKClient`), `QUORUM_OIDC_ISSUER`, and `QUORUM_OIDC_AUDIENCE`.
+- **Sessions & CSRF**: `POST /api/v1/auth/token` stores a SHA-256 hashed session in `user_sessions` (revokable via `POST /api/v1/auth/logout`), sets `HttpOnly`, `SameSite=Lax` (`Secure` when `quorum_cookie_secure=true` or in production) `quorum_session` cookie plus double-submit CSRF cookie `quorum_csrf`. State-changing requests authenticated via cookie (without `Authorization: Bearer`) require matching `X-CSRF-Token` header.
+- **Tenant & Ownership Enforcement**: Every request resolves `tenant_id` from the verified token + active `tenant_memberships` table; mismatched `X-Tenant-ID` returns `403` and logs a `TENANT_ACCESS_DENIED` security audit event.
+- **Request Size Bounds**: `RequestSizeLimitMiddleware` enforces `QUORUM_MAX_REQUEST_BYTES` (`12 MiB` default), rejecting oversized bodies with HTTP `413` (`PAYLOAD_TOO_LARGE`).
+
+---
+
+## 3. Consequential Action Authorization (`T2` Tokens & Dual Approval)
+
+1. **Tool-Layer Token Verification** *(Legacy baseline in `backend/app/`; migrating to `apps/api` in Phase 04)*: `MCPToolGateway.invoke()` rejects any `T2` write missing a valid single-use SHA-256 `ApprovalToken` bound to `(case_id, action, amount)`.
+2. **Backend Role Enforcement (Phase 03)**: Unauthorized roles (e.g., `customer`, `support_agent`, `auditor`) are blocked server-side (`403 FORBIDDEN`) from `payments:approve_draft` (`PATCH /api/v1/sandbox/payments/refund-drafts/{id}/status`) and other privileged mutations, generating `ACCESS_DENIED` audit rows.
+3. **Human-Only External Refund Release**: `apps/api` Payments endpoints only manage eligibility and refund drafts; automatic money release remains absent.
+
+---
+
+## 4. Customer Identity Verification, Presidio PII & Attachment Quarantine
+
+- **CRM-Verified Contact OTP (`apps/api/quorum_api/security/otp.py`)**:
+  - `POST /api/v1/identity/otp/challenge` delivers OTPs **only** to `email` or `phone` already verified on the customer's CRM record (`422`/`403` if mismatched).
+  - Challenges use `secrets.randbelow(1_000_000)`, stored solely as HMAC-SHA256 hashes (`otp_challenges.otp_hash`), bound to `tenant_id` and `customer_id`, capped by per-target rate limits (`QUORUM_OTP_RATE_LIMIT_MAX=3` per `300s`), TTL expiration (`300s`), single-use `verified_at` / replay prevention, and a hard limit of `3` failed verification attempts (`status='ESCALATED'` -> human hand-off required).
+  - Delivery adapters (`integrations/quorum_integrations/otp_delivery.py`): `LocalTestOTPDeliveryAdapter` (dev/tests) and `WebhookOTPDeliveryAdapter` (external webhook delivery).
+- **Microsoft Presidio PII Detection & Log Scrubbing (`apps/api/quorum_api/security/pii.py`, `logging.py`)**:
+  - Uses Presidio `AnalyzerEngine` + `AnonymizerEngine` with custom recognizers for `EMAIL_ADDRESS`, `PHONE_NUMBER`, `IN_PAN`, `CREDIT_CARD`, and `QUORUM_SECRET_TOKEN` (JWTs, API keys).
+  - Runs across `POST /api/v1/privacy/redact`, security audit payload serialization, and `JsonLogFormatter` so raw PII and secrets are redacted before logs and model/telemetry pipelines.
+- **Attachment Validation & Malware Quarantine (`apps/api/quorum_api/security/attachments.py`, `integrations/quorum_integrations/malware.py`)**:
+  - Enforces allowed MIME types (`image/png`, `image/jpeg`, `application/pdf`, `text/plain`), strict size limit (`QUORUM_MAX_ATTACHMENT_BYTES`, `10 MiB` default), and magic-byte content checks.
+  - Scans payloads via `MalwareScannerAdapter` (`LocalTestMalwareScanner` detects `EICAR` and executable headers like `MZ`/`#!`; `HttpMalwareScannerAdapter` supports external AV services).
+  - Infected/malicious uploads are persisted to quarantine prefix (`quarantine/{tenant_id}/...`) via `S3StorageClient` (with DB fallback if S3 unavailable), recorded in `case_attachments` with `status='QUARANTINED'`, audited, and rejected with `422`.
+
+---
+
+## 5. Security Audit Events & Secrets Hardening
+
+- **Security Audit Table (`security_audit_events`)**: Records `LOGIN_SUCCEEDED`, `LOGIN_FAILED`, `LOGOUT`, `OTP_CHALLENGE_CREATED`, `OTP_VERIFIED`, `OTP_FAILED`, `OTP_ESCALATED`, `ACCESS_DENIED`, `TENANT_ACCESS_DENIED`, `PRIVILEGED_ACTION`, `ATTACHMENT_UPLOADED`, and `ATTACHMENT_QUARANTINED`, queryable by `supervisor`, `tenant_admin`, and `auditor` at `GET /api/v1/audit/security-events`.
+- **Secrets & CORS**: Environment secrets live only in `.env` (gitignored) / secret manager; `QUORUM_CORS_ORIGINS` disallows `*` in production (`validate_production_posture()`).

@@ -1,0 +1,19 @@
+[project]
+name = "quorum-policies"
+version = "0.1.0"
+description = "Version-controlled YAML policy packs and loader for Quorum"
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2.9.0",
+    "pyyaml>=6.0.2",
+]
+
+[build-system]
+requires = ["setuptools>=69.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["policies"]
+
+[tool.setuptools.package-dir]
+policies = "."

@@ -1,0 +1,15 @@
+[project]
+name = "quorum-contracts"
+version = "0.1.0"
+description = "Shared API and event contracts for Quorum"
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2.9.0",
+]
+
+[build-system]
+requires = ["setuptools>=69.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["python"]

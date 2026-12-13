@@ -1,0 +1,36 @@
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+extend-exclude = [".venv", "backend", "frontend", "apps/web/node_modules"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B"]
+ignore = ["E501", "B008"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = false
+explicit_package_bases = true
+warn_return_any = true
+warn_unused_configs = true
+ignore_missing_imports = true
+mypy_path = "packages/contracts/python:integrations:apps/api:apps/worker"
+files = [
+    "packages/contracts/python",
+    "integrations/quorum_integrations",
+    "policies",
+    "apps/api/quorum_api",
+    "apps/worker/quorum_worker",
+]
+
+[tool.pytest.ini_options]
+pythonpath = [
+    ".",
+    "packages/contracts/python",
+    "integrations",
+    "apps/api",
+    "apps/worker",
+]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
