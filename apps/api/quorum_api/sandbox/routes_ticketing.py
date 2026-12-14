@@ -17,6 +17,7 @@ from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from quorum_api.db import get_db, utcnow
+from quorum_api.mcp.guard import enforce_enterprise_write_guard
 from quorum_api.sandbox_common import (
     canonical_request_hash,
     ensure_sandbox_enabled,
@@ -208,7 +209,12 @@ def get_ticket(
     return _to_out(t, msgs, hist)
 
 
-@router.post("/tickets", response_model=SandboxTicketOut, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/tickets",
+    response_model=SandboxTicketOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(enforce_enterprise_write_guard)],
+)
 def create_ticket(
     body: SandboxTicketCreateRequest,
     request: Request,
@@ -291,7 +297,11 @@ def create_ticket(
     return out
 
 
-@router.post("/tickets/{ticket_id}/transition", response_model=SandboxTicketOut)
+@router.post(
+    "/tickets/{ticket_id}/transition",
+    response_model=SandboxTicketOut,
+    dependencies=[Depends(enforce_enterprise_write_guard)],
+)
 def transition_ticket(
     ticket_id: str,
     body: SandboxTicketTransitionRequest,

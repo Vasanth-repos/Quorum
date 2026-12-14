@@ -88,6 +88,36 @@ class ApiSettings(BaseSettings):
     quorum_fact_freshness_max_seconds: int = 86400 * 30
     quorum_material_conflict_amount_minor: int = 10000  # INR 100.00 in minor units
 
+    # Phase 06: Deterministic Policy Engine & Cryptographic Approval Credentials
+    quorum_policy_decision_ttl_seconds: int = 3600
+    quorum_approval_ttl_seconds: int = 7200
+    quorum_approval_hmac_secret: str = "dev-approval-hmac-secret-override-in-prod"
+    quorum_synthetic_policy_pack_path: str = Field(
+        default_factory=lambda: (REPO_ROOT / "policies" / "quorum_synthetic_v1.yaml").as_posix()
+    )
+
+    # Phase 07: Secure MCP Tool Gateway
+    quorum_mcp_gateway_hmac_secret: str = "dev-mcp-gateway-secret-override-in-prod"
+    quorum_require_mcp_gateway_for_writes: bool = False
+
+    # Phase 08: Multi-Agent LangGraph Orchestrator & LiteLLM Routing
+    quorum_llm_mode: str = "litellm"  # litellm | test_double
+    gemini_api_key: str = ""
+    quorum_planner_model: str = "gemini/gemini-2.5-pro"
+    quorum_worker_model: str = "gemini/gemini-2.5-flash"
+    quorum_workflow_max_replans: int = 2
+    quorum_workflow_deadline_seconds: int = 120
+    quorum_workflow_token_budget: int = 16000
+    quorum_workflow_tool_call_budget: int = 12
+    quorum_langgraph_checkpoint_path: str = ""
+
+    # Phase 10: Independent Outcome Verification & Proof Ledger
+    quorum_verification_poll_max_attempts: int = 3
+    quorum_verification_poll_interval_ms: int = 10
+    quorum_audit_checkpoint_interval: int = 5
+    quorum_audit_anchor_hmac_secret: str = "dev-audit-anchor-hmac-secret-override-in-prod"
+    quorum_audit_anchor_path: str = ""
+
     def validate_production_posture(self) -> None:
         if self.quorum_env.lower().strip() == "production":
             if self.quorum_oidc_mode.lower().strip() != "oidc":
@@ -96,6 +126,14 @@ class ApiSettings(BaseSettings):
                 raise RuntimeError("Production environment requires QUORUM_OIDC_JWKS_URL")
             if self.quorum_otp_hmac_secret == "dev-otp-hmac-secret-override-in-prod":
                 raise RuntimeError("Production environment requires a non-default QUORUM_OTP_HMAC_SECRET")
+            if self.quorum_approval_hmac_secret == "dev-approval-hmac-secret-override-in-prod":
+                raise RuntimeError(
+                    "Production environment requires a non-default QUORUM_APPROVAL_HMAC_SECRET"
+                )
+            if self.quorum_audit_anchor_hmac_secret == "dev-audit-anchor-hmac-secret-override-in-prod":
+                raise RuntimeError(
+                    "Production environment requires a non-default QUORUM_AUDIT_ANCHOR_HMAC_SECRET"
+                )
             if "*" in self.cors_origins_list():
                 raise RuntimeError("Wildcard CORS origins are forbidden in production")
             if not self.quorum_cookie_secure:

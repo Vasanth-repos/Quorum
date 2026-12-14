@@ -14,6 +14,7 @@ from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from quorum_api.db import get_db, utcnow
+from quorum_api.mcp.guard import enforce_enterprise_write_guard
 from quorum_api.sandbox_common import (
     canonical_request_hash,
     ensure_sandbox_enabled,
@@ -161,7 +162,11 @@ def get_shipment(
     return _to_out(ship, events)
 
 
-@router.post("/shipments/{tracking_id}/events", response_model=CarrierShipmentOut)
+@router.post(
+    "/shipments/{tracking_id}/events",
+    response_model=CarrierShipmentOut,
+    dependencies=[Depends(enforce_enterprise_write_guard)],
+)
 def append_tracking_event(
     tracking_id: str,
     body: CarrierEventAppendRequest,

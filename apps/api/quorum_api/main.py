@@ -10,8 +10,12 @@ from quorum_api.middleware import CorrelationIdMiddleware
 from quorum_api.routes_health import router as health_router
 from quorum_api.routes_intake import router as intake_router
 from quorum_api.routes_knowledge import router as knowledge_router
+from quorum_api.routes_mcp import router as mcp_router
+from quorum_api.routes_policy import router as policy_router
+from quorum_api.routes_proofs import router as proofs_router
 from quorum_api.routes_security import router as security_router
 from quorum_api.routes_v1 import router as v1_router
+from quorum_api.routes_workflows import router as workflows_router
 from quorum_api.sandbox.routes_admin import router as sandbox_admin_router
 from quorum_api.sandbox.routes_billing import router as sandbox_billing_router
 from quorum_api.sandbox.routes_carrier import router as sandbox_carrier_router
@@ -47,6 +51,10 @@ def create_app() -> FastAPI:
     app.include_router(security_router)
     app.include_router(intake_router)
     app.include_router(knowledge_router)
+    app.include_router(policy_router)
+    app.include_router(mcp_router)
+    app.include_router(workflows_router)
+    app.include_router(proofs_router)
     app.include_router(v1_router)
     app.include_router(sandbox_crm_router)
     app.include_router(sandbox_oms_router)

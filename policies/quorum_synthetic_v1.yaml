@@ -2,6 +2,7 @@
 policy_pack: quorum-synthetic-tenant
 version: "2026.12-synthetic-v1"
 classification: "SYNTHETIC_TENANT_POLICY"
+decision_ttl_seconds: 3600
 
 thresholds:
   damage_replacement_window_days: 7
@@ -15,93 +16,111 @@ rules:
     title: "Damaged Product Replacement Within Seven Days (Synthetic Policy)"
     clause: "§4.2"
     applies_to: damaged_item
+    reversible: true
+    required_approval_roles: ["supervisor", "tenant_admin"]
     eligible_when:
       - "identity_verified == true"
-      - "days_since_delivery <= 7"
-      - "order_status in ['DELIVERED', 'PARTIALLY_DELIVERED']"
+      - "days_since_delivery <= damage_replacement_window_days"
+      - "order_status in ['delivered', 'partially_delivered']"
     tier:
-      T1_when: "item_value_minor <= 200000 and evidence_status == 'COMPLETE'"
+      T1_when: "item_value_minor <= auto_replacement_limit_minor and evidence_status == 'COMPLETE' and adapter_supports_reversal == true"
       T2_otherwise: true
     action: create_replacement_request
     description: >
       [SYNTHETIC TENANT POLICY] Damaged, defective, or wrong items are eligible for replacement when
       reported within 7 days of delivery. Verified low-value items (<= INR 2,000) qualify for T1 replacement
-      when primary OMS evidence is complete; higher-value orders (such as flagship laptop #8841) or
-      incomplete/conflicting evidence require T2 human approval.
+      when OMS facts are complete and adapter supports safe cancellation/compensation; higher-value orders
+      or non-reversible/degraded cases escalate to T2 human approval.
 
   - id: "§2.3-delivery-exceptions-tracking"
     title: "Delivery Exceptions & Lost Parcel Carrier Investigation (Synthetic Policy)"
     clause: "§2.3"
     applies_to: order_tracking
+    reversible: true
+    required_approval_roles: ["supervisor", "tenant_admin"]
     eligible_when:
       - "identity_verified == true"
     tier:
-      T0_when: "shipment_status not in ['LOST_SUSPECTED', 'EXCEPTION']"
-      T1_when: "shipment_status in ['LOST_SUSPECTED', 'EXCEPTION']"
+      T0_when: "shipment_status not in ['lost_suspected', 'exception']"
+      T1_when: "shipment_status in ['lost_suspected', 'exception'] and adapter_supports_reversal == true"
+      T2_otherwise: true
     action_t0: provide_verified_tracking
     action_t1: open_logistics_exception_handoff
+    action: open_logistics_exception_handoff
     handoff_department: "Logistics Ops"
     sla_hours: 24
     description: >
       [SYNTHETIC TENANT POLICY] Verified customers receive real-time carrier tracking milestones (T0).
-      Carrier exceptions or parcels stalled >72h trigger a Logistics Ops exception hand-off with carrier telemetry.
+      Carrier exceptions or parcels stalled >72h trigger a Logistics Ops exception hand-off (T1 if safely
+      cancellable, otherwise T2).
 
   - id: "§5.1-refund-drafts-only"
     title: "Refund Draft Staging & External Settlement Separation (Synthetic Policy)"
     clause: "§5.1"
     applies_to: refund
+    reversible: false
+    required_approval_roles: ["finance_approver", "tenant_admin"]
+    dual_approval_roles: ["finance_approver", "supervisor", "tenant_admin"]
     eligible_when:
       - "identity_verified == true"
-      - "order_status in ['DELIVERED', 'RETURNED', 'CANCELLED']"
+      - "order_status in ['delivered', 'returned', 'cancelled']"
     tier:
       T2_always: true
-      second_approver_when: "amount_minor > 1000000"
+      second_approver_when: "amount_minor > dual_approval_refund_minor"
     action: stage_refund_draft
     description: >
-      [SYNTHETIC TENANT POLICY] Quorum agents may never disburse funds directly. Agents stage a DRAFT
-      refund record only (T2). External payment settlement requires authenticated human approval; drafts
-      strictly above INR 10,000 require dual distinct approvers.
+      [SYNTHETIC TENANT POLICY] Quorum agents may never disburse real funds directly. Agents stage a DRAFT
+      refund record only (T2). Drafts strictly above INR 10,000 require two distinct authorized approvers.
 
   - id: "§3.1-pre-dispatch-address-update"
     title: "Pre-Dispatch Shipping Address Modification (Synthetic Policy)"
     clause: "§3.1"
     applies_to: address_change
+    reversible: true
+    required_approval_roles: ["supervisor", "tenant_admin"]
     eligible_when:
       - "identity_verified == true"
-      - "order_status in ['PLACED', 'PACKED']"
+      - "order_status in ['placed', 'packed']"
     tier:
-      T1_always: true
+      T1_when: "adapter_supports_reversal == true and evidence_status == 'COMPLETE'"
+      T2_otherwise: true
     action: update_shipping_address
     description: >
-      [SYNTHETIC TENANT POLICY] Shipping address updates are permitted prior to carrier handover while the
-      OMS order remains in PLACED or PACKED state. Dispatched or delivered orders cannot be redirected via OMS.
+      [SYNTHETIC TENANT POLICY] Shipping address updates are permitted automatically (T1) only while OMS
+      order remains in PLACED or PACKED state and the adapter supports safe rollback; otherwise T2.
 
   - id: "§6.4-account-access-recovery"
-    title: "Account Access & Registered Contact Changes (Synthetic Policy)"
+    title: "Account Access, Ownership & Private-Data Changes (Synthetic Policy)"
     clause: "§6.4"
     applies_to: account_access
+    reversible: false
+    required_approval_roles: ["supervisor", "tenant_admin"]
     eligible_when:
       - "identity_verified == true"
     tier:
       T2_always: true
     action: open_ownership_review
     description: >
-      [SYNTHETIC TENANT POLICY] Account access recovery and primary email/phone updates require verified CRM
-      contact OTP confirmation. Unverified requesters receive strict PII masking and cannot view order PII.
+      [SYNTHETIC TENANT POLICY] Account access recovery, ownership transfers, and private-data operations
+      always require verified identity and human T2 approval.
 
   - id: "§7.2-troubleshooting-and-hardware-triage"
     title: "Product Troubleshooting & Hardware Defect Escalation (Synthetic Policy)"
     clause: "§7.2"
     applies_to: troubleshooting
+    reversible: true
+    required_approval_roles: ["supervisor", "tenant_admin"]
     eligible_when:
       - "identity_verified == true"
     tier:
       T0_when: "hardware_fault == false"
-      T1_when: "hardware_fault == true"
+      T1_when: "hardware_fault == true and adapter_supports_reversal == true"
+      T2_otherwise: true
     action_t0: provide_manual_steps
     action_t1: open_tier2_engineering_handoff
+    action: open_tier2_engineering_handoff
     handoff_department: "Tier-2 Engineering"
     sla_hours: 12
     description: >
-      [SYNTHETIC TENANT POLICY] Software setup, BIOS calibration, and driver steps come from verified manuals.
-      Confirmed physical hardware faults escalate cleanly to Tier-2 Engineering.
+      [SYNTHETIC TENANT POLICY] Software setup, BIOS calibration, and driver steps are T0 read-only guidance.
+      Confirmed physical hardware faults escalate to Tier-2 Engineering.

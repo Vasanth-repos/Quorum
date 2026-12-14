@@ -1,8 +1,8 @@
 # Policy Model — Quorum
 
-**Policy Pack:** `policy_pack/quorum_demo.yaml` (mirrored at `backend/policy_pack/quorum_demo.yaml`)  
-**Active Version:** `2026.12-demo`  
-**Evaluator:** `backend/app/policy/engine.py` (`PolicyEngine` + `safe_eval_expr`)
+**Synthetic Tenant Policy Pack:** `policies/quorum_synthetic_v1.yaml` *(legacy demo pack preserved at `policies/quorum_demo.yaml`)*  
+**Active Version:** `2026.12-synthetic-v1` (`SYNTHETIC_TENANT_POLICY` — fictional tenant thresholds)  
+**Evaluator & Approvals:** `policies/loader.py` (`validate_expr_ast`, `safe_eval_expr`) + `apps/api/quorum_api/policy/` (`evaluator.py`, `approvals.py`)
 
 ---
 

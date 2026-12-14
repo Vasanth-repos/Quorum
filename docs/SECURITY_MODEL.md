@@ -46,11 +46,23 @@ flowchart LR
 
 ---
 
-## 3. Consequential Action Authorization (`T2` Tokens & Dual Approval)
+## 3. Consequential Action Authorization (`T2` Credentials, Dual Approval & Pre-Execution Guard)
 
-1. **Tool-Layer Token Verification** *(Legacy baseline in `backend/app/`; migrating to `apps/api` in Phase 04)*: `MCPToolGateway.invoke()` rejects any `T2` write missing a valid single-use SHA-256 `ApprovalToken` bound to `(case_id, action, amount)`.
-2. **Backend Role Enforcement (Phase 03)**: Unauthorized roles (e.g., `customer`, `support_agent`, `auditor`) are blocked server-side (`403 FORBIDDEN`) from `payments:approve_draft` (`PATCH /api/v1/sandbox/payments/refund-drafts/{id}/status`) and other privileged mutations, generating `ACCESS_DENIED` audit rows.
-3. **Human-Only External Refund Release**: `apps/api` Payments endpoints only manage eligibility and refund drafts; automatic money release remains absent.
+1. **Deterministic Policy-as-Code Gate (`policies/loader.py`, `apps/api/quorum_api/policy/evaluator.py`)**:
+   - Evaluates AST-whitelisted YAML rules (`safe_eval_expr`) strictly over verified facts (`ALLOW`, `DENY`, `CLARIFICATION_REQUIRED`, `APPROVAL_REQUIRED`).
+   - **LLM Isolation**: Untrusted LLM proposals (`untrusted_llm_proposal`) cannot authorize eligibility, lower risk tier, or request forbidden payout actions (`untrusted_llm_proposal_ignored=True` + audit event `LLM_POLICY_PROPOSAL_OVERRIDDEN`).
+   - **Fail-Closed Unknown Policies**: Unmapped intents or missing policy rules fail closed (`DENY`, `T2`).
+   - **Reversibility Safeguard**: Operations without adapter cancellation/compensation support (`adapter_supports_reversal=False` or `reversible=False`) automatically escalate from `T1` to `T2` (`APPROVAL_REQUIRED`).
+2. **Cryptographically Bound Single-Use Approval Credentials (`apps/api/quorum_api/policy/approvals.py`)**:
+   - Persistent `approval_requests` store `case_id`, `tenant_id`, `proposed_action`, exact `parameters_hash` (SHA-256), `amount_minor`, `currency`, `evidence_refs`, `policy_version`, `before_preview`/`after_preview`, and baseline `source_state_hash`.
+   - `approval_credentials` store SHA-256 `token_hash` and `binding_hmac` (`HMAC-SHA256` signed with `QUORUM_APPROVAL_HMAC_SECRET`, non-default enforced in `production` by `validate_production_posture()`) bound to `(credential_id, tenant_id, approval_id, case_id, proposed_action, parameters_hash, amount_minor, currency, policy_version, expires_at)`.
+   - Single-use enforcement (`UPDATE approval_credentials ... WHERE used = false AND revoked = false`) rejects credential replay (`409`); cross-tenant usage or amount/parameter tampering rejects (`403`) and audits `APPROVAL_BINDING_MISMATCH`.
+3. **Separation of Duties & Dual Distinct Approvers**:
+   - **Self-Approval Prohibited**: Requester (`requested_by_user_id`) cannot approve their own request (`403`, `SELF_APPROVAL_DENIED`).
+   - **Two-Person Threshold Rule**: Refunds exceeding configurable synthetic threshold (`dual_approval_refund_minor = 1000000` / INR 10,000) require two distinct authorized approver user IDs (`approver_1_user_id != approver_2_user_id`); same-user second approval is rejected (`409`, `DUAL_APPROVAL_SAME_USER_DENIED`).
+4. **Pre-Execution Live Re-Evaluation & No Automated Fund Release**:
+   - `execute_approved_action()` re-hydrates live CRM/OMS/Billing/Carrier state and re-runs deterministic policy immediately before execution; material changes mark the approval `INVALIDATED`, revoke the credential, and reject (`409`).
+   - Quorum never executes automated money disbursement (`release_refund` blocked at both evaluator and execution layers); approved refunds stage `DRAFT` records only (`funds_released=False`).
 
 ---
 
@@ -72,5 +84,6 @@ flowchart LR
 
 ## 5. Security Audit Events & Secrets Hardening
 
-- **Security Audit Table (`security_audit_events`)**: Records `LOGIN_SUCCEEDED`, `LOGIN_FAILED`, `LOGOUT`, `OTP_CHALLENGE_CREATED`, `OTP_VERIFIED`, `OTP_FAILED`, `OTP_ESCALATED`, `ACCESS_DENIED`, `TENANT_ACCESS_DENIED`, `PRIVILEGED_ACTION`, `ATTACHMENT_UPLOADED`, and `ATTACHMENT_QUARANTINED`, queryable by `supervisor`, `tenant_admin`, and `auditor` at `GET /api/v1/audit/security-events`.
+- **Security Audit Table (`security_audit_events`)**: Records `LOGIN_SUCCEEDED`, `LOGIN_FAILED`, `LOGOUT`, `OTP_CHALLENGE_CREATED`, `OTP_VERIFIED`, `OTP_FAILED`, `OTP_ESCALATED`, `ACCESS_DENIED`, `TENANT_ACCESS_DENIED`, `PRIVILEGED_ACTION`, `ATTACHMENT_UPLOADED`, `ATTACHMENT_QUARANTINED`, and `AUDIT_CHECKPOINT_CREATED`, queryable by `supervisor`, `tenant_admin`, and `auditor` at `GET /api/v1/audit/security-events`.
+- **Tamper-Evident Proof Ledger & Trust Boundaries**: `audit_chain_entries` and `audit_chain_checkpoints` use canonical serialization, SHA-256 chaining, and separate-key HMAC checkpointing (`QUORUM_AUDIT_ANCHOR_HMAC_SECRET`). As documented in [PROOF_LEDGER.md](./PROOF_LEDGER.md), database hash chains are tamper-evident (not physically immutable against DB admins unless checkpoints are shipped to external WORM/KMS storage).
 - **Secrets & CORS**: Environment secrets live only in `.env` (gitignored) / secret manager; `QUORUM_CORS_ORIGINS` disallows `*` in production (`validate_production_posture()`).

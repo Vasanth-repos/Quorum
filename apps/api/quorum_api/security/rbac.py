@@ -27,6 +27,8 @@ ROLE_PERMISSIONS: dict[QuorumRole, frozenset[str]] = {
             "otp:challenge",
             "attachments:upload",
             "kb:read_public",
+            "mcp:read",
+            "mcp:invoke_own",
         }
     ),
     "support_agent": frozenset(
@@ -47,6 +49,12 @@ ROLE_PERMISSIONS: dict[QuorumRole, frozenset[str]] = {
             "attachments:read",
             "kb:read",
             "retrieval:run",
+            "policy:evaluate",
+            "approvals:create",
+            "approvals:read",
+            "approvals:execute",
+            "mcp:read",
+            "mcp:invoke",
         }
     ),
     "supervisor": frozenset(
@@ -64,7 +72,10 @@ ROLE_PERMISSIONS: dict[QuorumRole, frozenset[str]] = {
             "ticketing:write",
             "payments:read_eligibility",
             "payments:stage_draft",
+            "approvals:create",
+            "approvals:read",
             "approvals:decide",
+            "approvals:execute",
             "audit:read",
             "otp:challenge",
             "attachments:upload",
@@ -73,6 +84,9 @@ ROLE_PERMISSIONS: dict[QuorumRole, frozenset[str]] = {
             "kb:write",
             "kb:admin",
             "retrieval:run",
+            "policy:evaluate",
+            "mcp:read",
+            "mcp:invoke",
         }
     ),
     "finance_approver": frozenset(
@@ -84,10 +98,15 @@ ROLE_PERMISSIONS: dict[QuorumRole, frozenset[str]] = {
             "payments:read_eligibility",
             "payments:stage_draft",
             "payments:approve_draft",
+            "approvals:read",
             "approvals:decide",
+            "approvals:execute",
             "audit:read",
             "kb:read",
             "retrieval:run",
+            "policy:evaluate",
+            "mcp:read",
+            "mcp:invoke",
         }
     ),
     "tenant_admin": frozenset(
@@ -106,7 +125,10 @@ ROLE_PERMISSIONS: dict[QuorumRole, frozenset[str]] = {
             "payments:read_eligibility",
             "payments:stage_draft",
             "payments:approve_draft",
+            "approvals:create",
+            "approvals:read",
             "approvals:decide",
+            "approvals:execute",
             "audit:read",
             "tenants:manage",
             "users:manage",
@@ -117,6 +139,9 @@ ROLE_PERMISSIONS: dict[QuorumRole, frozenset[str]] = {
             "kb:write",
             "kb:admin",
             "retrieval:run",
+            "policy:evaluate",
+            "mcp:read",
+            "mcp:invoke",
         }
     ),
     "auditor": frozenset(
@@ -127,10 +152,12 @@ ROLE_PERMISSIONS: dict[QuorumRole, frozenset[str]] = {
             "carrier:read",
             "ticketing:read",
             "payments:read_eligibility",
+            "approvals:read",
             "audit:read",
             "attachments:read",
             "kb:read",
             "retrieval:run",
+            "mcp:read",
         }
     ),
 }

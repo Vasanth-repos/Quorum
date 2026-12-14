@@ -16,6 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from quorum_api.db import get_db, utcnow
+from quorum_api.mcp.guard import enforce_enterprise_write_guard
 from quorum_api.sandbox_common import (
     canonical_request_hash,
     ensure_sandbox_enabled,
@@ -140,6 +141,7 @@ def list_refund_drafts(
     "/refund-drafts",
     response_model=PaymentRefundDraftOut,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(enforce_enterprise_write_guard)],
 )
 def stage_refund_draft(
     body: PaymentRefundDraftCreateRequest,
@@ -269,7 +271,11 @@ def stage_refund_draft(
     return out
 
 
-@router.patch("/refund-drafts/{refund_id}/status", response_model=PaymentRefundDraftOut)
+@router.patch(
+    "/refund-drafts/{refund_id}/status",
+    response_model=PaymentRefundDraftOut,
+    dependencies=[Depends(enforce_enterprise_write_guard)],
+)
 def transition_refund_draft_status(
     refund_id: str,
     body: PaymentRefundDraftTransitionRequest,

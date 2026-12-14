@@ -18,6 +18,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from quorum_api.db import get_db, utcnow
+from quorum_api.mcp.guard import enforce_enterprise_write_guard
 from quorum_api.sandbox_common import (
     canonical_request_hash,
     ensure_sandbox_enabled,
@@ -195,7 +196,11 @@ def list_inventory(
     )
 
 
-@router.patch("/orders/{order_id}/address", response_model=OMSOrderOut)
+@router.patch(
+    "/orders/{order_id}/address",
+    response_model=OMSOrderOut,
+    dependencies=[Depends(enforce_enterprise_write_guard)],
+)
 def update_order_address(
     order_id: str,
     body: OMSAddressUpdateRequest,
@@ -314,7 +319,12 @@ def list_replacements(
     )
 
 
-@router.post("/replacements", response_model=OMSReplacementOut, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/replacements",
+    response_model=OMSReplacementOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(enforce_enterprise_write_guard)],
+)
 def create_replacement_order(
     body: OMSReplacementCreateRequest,
     request: Request,

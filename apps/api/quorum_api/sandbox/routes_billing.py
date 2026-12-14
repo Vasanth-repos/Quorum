@@ -7,6 +7,7 @@ from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from quorum_api.db import get_db, utcnow
+from quorum_api.mcp.guard import enforce_enterprise_write_guard
 from quorum_api.sandbox_common import (
     canonical_request_hash,
     ensure_sandbox_enabled,
@@ -111,7 +112,11 @@ def get_invoice(
     return _to_out(row)
 
 
-@router.patch("/invoices/{invoice_id}/status", response_model=BillingInvoiceOut)
+@router.patch(
+    "/invoices/{invoice_id}/status",
+    response_model=BillingInvoiceOut,
+    dependencies=[Depends(enforce_enterprise_write_guard)],
+)
 def update_invoice_status(
     invoice_id: str,
     body: BillingStatusUpdateRequest,

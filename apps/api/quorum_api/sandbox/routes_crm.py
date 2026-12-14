@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from quorum_api.db import get_db, utcnow
+from quorum_api.mcp.guard import enforce_enterprise_write_guard
 from quorum_api.sandbox_common import (
     canonical_request_hash,
     ensure_sandbox_enabled,
@@ -138,7 +139,11 @@ def get_customer(
     return _to_out(row) if full_access else _to_minimal(row)
 
 
-@router.patch("/customers/{customer_id}/status", response_model=CRMCustomerOut)
+@router.patch(
+    "/customers/{customer_id}/status",
+    response_model=CRMCustomerOut,
+    dependencies=[Depends(enforce_enterprise_write_guard)],
+)
 def update_customer_status(
     customer_id: str,
     body: CRMCustomerStatusUpdate,

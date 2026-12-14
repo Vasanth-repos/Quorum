@@ -76,8 +76,49 @@ Implemented in Phase 04 using shared Pydantic/TS contracts (`packages/contracts`
 
 ---
 
-## 4. Target Agent Enhancements (Phase 05+)
+## 5. Phase 08 Monorepo LangGraph Orchestrator (`apps/api/quorum_api/orchestrator/`)
 
-- **LiteLLM Routing**: Route `Classifier` (worker model: configurable Gemini Flash) and `Orchestrator`/planning (planner model: configurable Gemini Pro) through LiteLLM with fallback models and Langfuse tracing.
-- **Multimodal / Attachment Analysis**: Process S3-stored attachment artifacts (after virus scan) into structured `AttachmentAnalysis` facts treated as untrusted data.
-- **Celery Execution**: Offload long-running retrieval/execution/recovery jobs from FastAPI HTTP workers while preserving identical `QuorumState` checkpoints.
+Implemented in Phase 08 reusing Phases 03–07 engines (`ingest_canonical_message`, `run_classifier_agent`, `run_retrieval_agent`, `evaluate_and_persist_policy`, `create_approval_request`, `MCPToolGateway`):
+
+```mermaid
+flowchart TD
+    Start((START)) --> Intake["1. Intake Agent (normalize + ticket + clarify check)"]
+    Intake -->|Missing order or unverified| Clarify["interrupt: customer_clarification"]
+    Intake -->|Verified & complete| Classify["2. Classifier + LLMGateway (WorkflowPlan)"]
+    Intake -->|Prompt injection / budget / cancel| Escalate["Escalate Node"]
+    Clarify -->|Command resume| Classify
+
+    Classify -->|Credentials missing or model degraded| Comm["7. Communicator Agent"]
+    Classify -->|Invalid/unsafe WorkflowPlan| Escalate
+    Classify -->|Valid WorkflowPlan| Retrieve["3. Retrieval Agent + MCP Read"]
+
+    Retrieve -->|Runtime guard| Escalate
+    Retrieve --> Policy["4. Policy Verifier Agent (Deterministic)"]
+
+    Policy -->|DENY or conflict| Escalate
+    Policy -->|CLARIFICATION_REQUIRED| Clarify
+    Policy -->|APPROVAL_REQUIRED T2| Approve["interrupt: human_approval"]
+    Policy -->|ALLOW mutation| Exec["5. Executor Agent (MCPToolGateway only)"]
+    Policy -->|ALLOW read-only| Ver["6. Verifier Agent (Source Read-Back)"]
+
+    Approve -->|Rejected| Escalate
+    Approve -->|Approved + single-use token| Exec
+
+    Exec -->|MCP denial/error| Escalate
+    Exec --> Ver
+
+    Ver -->|Matched| Comm
+    Ver -->|Mismatch & replan < 2| Classify
+    Ver -->|replan == 2 exhausted| Escalate
+
+    Escalate --> Comm
+    Comm --> Finish((END))
+```
+
+### Phase 08 Safety & Runtime Guarantees
+- **LiteLLM Catalog Verification**: Startup checks `litellm.model_cost` for `gemini/gemini-2.5-pro` (planner) and `gemini/gemini-2.5-flash` (worker); missing `GEMINI_API_KEY` yields explicit `MODEL_CREDENTIALS_MISSING` / `DEGRADED_MODEL_UNAVAILABLE` states without fabricating fluent AI responses. Deterministic `test_double` mode is restricted to explicit test/dev configuration.
+- **Strict Plan Boundary**: `WorkflowPlan` / `PlanStep` (`extra="forbid"`) reject forbidden tools (`release_refund`, `payments_release_refund`, `disburse_funds`, `execute_sql`, `run_shell`, `http_request`) before reaching Executor.
+- **Bounded Replanning & Budgets**: `max_replans = 2`, `quorum_workflow_deadline_seconds`, `quorum_workflow_token_budget`, `quorum_workflow_tool_call_budget`, and `/cancel` are enforced across checkpoints.
+- **Durable Checkpointing**: File-backed `SqliteSaver` (`quorum_checkpoints.sqlite`) locally and `PostgresSaver` when `quorum_database_url` starts with `postgresql`, enabling clean interrupt/resume across worker restarts.
+- **Telemetry Discipline**: Only structured `OperationalEvent` records are persisted and returned—never raw chain-of-thought or hidden reasoning.
+- **Phase 09 End-to-End Business Workflows**: Detailed outcome taxonomy (`VERIFIED_RESOLUTION`, `VERIFIED_PARTIAL_COMPLETION`, `AWAITING_CUSTOMER`, `AWAITING_APPROVAL`, `PENDING_EXTERNAL_ACTION`, `ESCALATED`), multi-intent sub-issue tracking, and positive/negative/failure paths for Workflows A–E are documented in [END_TO_END_WORKFLOWS.md](./END_TO_END_WORKFLOWS.md).

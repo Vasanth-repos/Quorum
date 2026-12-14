@@ -43,7 +43,7 @@ flowchart TD
 | Layer / Module | Location | Responsibility | Forbidden Coupling |
 | :--- | :--- | :--- | :--- |
 | **Monorepo Presentation (`Phase 01+`)** | `apps/web/src/` | React + Vite + TypeScript frontend consuming `@quorum/contracts` | Must never enforce authorization or compute policy eligibility |
-| **Monorepo API, Security, Intake & Retrieval (`Phase 01–05`)** | `apps/api/quorum_api/` | OIDC/RBAC/tenant auth (`security/`), Presidio PII scrubbing, omnichannel intake/classifier/duplicate intelligence (`intake/`), tenant-isolated Knowledge Base & pgvector+BM25 Retrieval Agent (`knowledge/`, `retrieval/`, see [RETRIEVAL_ARCHITECTURE.md](./RETRIEVAL_ARCHITECTURE.md)), 6 enterprise sandbox APIs (`sandbox/`), `/api/v1/*` | Inbound and retrieved text treated strictly as untrusted data; never reconciles material conflicts silently |
+| **Monorepo API, Security, Intake, Knowledge, Policy & MCP (`Phase 01–07`)** | `apps/api/quorum_api/` | OIDC/RBAC/tenant auth (`security/`), Presidio PII scrubbing, omnichannel intake/classifier/duplicate intelligence (`intake/`), KB & Retrieval Agent (`knowledge/`, `retrieval/`, [RETRIEVAL_ARCHITECTURE.md](./RETRIEVAL_ARCHITECTURE.md)), YAML Policy-as-Code & HMAC Approval Credentials (`policy/`), 7-step MCP Tool Gateway & direct-write guard (`mcp/`, [MCP_GATEWAY.md](./MCP_GATEWAY.md)), 6 enterprise sandbox APIs (`sandbox/`), `/api/v1/*` | Inbound/retrieved text strictly untrusted; agents must call allow-listed MCP tools and never touch DBs or payout funds |
 | **Channel, Embedding & Enterprise Adapters (`Phase 01–05`)** | `integrations/quorum_integrations/` | Channel adapters (`web_form`, `chat`, `email`, `ticket_api`), configurable `EmbeddingProvider`, OTP delivery, malware scanner, S3 storage, and `EnterpriseAdapter` clients | Must remain strictly behind typed protocol interfaces |
 | **Legacy Prototype Reference** | `backend/app/`, `frontend/src/` | Baseline PS04 LangGraph orchestrator, YAML `PolicyEngine`, `MCPToolGateway`, `audit_chain`, and 3-role UI (pending Phase 05+ migration) | Must never touch enterprise DB tables directly; must use `MCPToolGateway` |
 
@@ -129,6 +129,6 @@ stateDiagram-v2
 
 ## 6. Deployment Compatibility & Stack Gaps
 
-- **Windows Development**: Compatible with PowerShell, Python `.venv`, local SQLite, and Vite dev server (`start.ps1`). Note: `Presidio` + spaCy models and `Celery` on Windows require specific attention in Phase 01/02 (Celery typically runs via WSL2/Docker on Windows or `--pool=solo` in dev).
-- **Linux ARM64 Deployment**: Pure-Python and multi-arch wheels (`psycopg[binary]`, `uvicorn`, `langgraph`, `redis`) must be verified via multi-arch `docker buildx` (`linux/amd64,linux/arm64`) in Phase 01/04.
-- **Confirmed Stack Delta**: Tailwind CSS, `shadcn/ui`, `LiteLLM` wrapper, `Alembic`, `Celery`, `Presidio`, `S3`, and `Langfuse` are target architecture components scheduled in `docs/IMPLEMENTATION_ROADMAP.md` and are **not yet implemented**.
+- **Windows Development**: Compatible with PowerShell, Python `.venv`, local SQLite (`SqliteSaver` checkpoints), and Vite dev server (`start.ps1`).
+- **Linux ARM64 Deployment**: Pure-Python and multi-arch wheels (`psycopg[binary]`, `uvicorn`, `langgraph`, `redis`) configured for multi-arch `docker buildx` (`linux/amd64,linux/arm64`).
+- **Implemented vs Remaining Stack**: FastAPI + Alembic + Presidio + S3 client + LiteLLM Gemini Pro/Flash gateway + LangGraph `StateGraph` (`PostgresSaver`/`SqliteSaver`) are implemented in `apps/api`; Langfuse tracing callbacks, live Postgres RLS verification, and `apps/web` console wiring remain for subsequent phases.

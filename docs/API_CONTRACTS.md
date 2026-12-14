@@ -85,9 +85,30 @@ Implemented in `backend/app/services/connectors.py` (`WebhookRESTConnector` + `S
 
 ---
 
-## 6. Phase 02–05 Monorepo APIs (`/api/v1/*`, `apps/api`)
+## 6. Phase 02–07 Monorepo APIs (`/api/v1/*`, `apps/api`)
 
 All protected `/api/v1/*` routes enforce OIDC Bearer JWT or revocable session cookie (`quorum_session` + `X-CSRF-Token` for cookie mutations), DB `tenant_memberships`, 6-role backend RBAC (`customer`, `support_agent`, `supervisor`, `finance_approver`, `tenant_admin`, `auditor`), customer ownership checks, and `QUORUM_MAX_REQUEST_BYTES` (`413`).
+
+### Phase 07 Secure MCP Tool Gateway Endpoints
+
+| Method & Path | Permission / Auth | Purpose |
+| :--- | :--- | :--- |
+| `GET /api/v1/mcp/tools` | `mcp:read` | List registered typed MCP tool definitions (12 allow-listed tools; zero SQL/shell/http/payout tools) |
+| `POST /api/v1/mcp/tools/invoke` | `mcp:invoke` or `mcp:invoke_own` | Run 7-step MCP authorization, schema (`extra='forbid'`), scope, policy, T2 credential, and idempotency pipeline |
+| `GET /api/v1/mcp/operations` | `mcp:read` | List tenant-scoped `MCPOperationRecordOut` logs correlated by `case_id` and `workflow_id` (redacted I/O) |
+
+### Phase 06 Deterministic Policy & Approval Workflows
+
+| Method & Path | Permission / Auth | Purpose |
+| :--- | :--- | :--- |
+| `POST /api/v1/policy/evaluate` | `policy:evaluate` | Deterministically evaluate YAML policy (`ALLOW`, `DENY`, `CLARIFICATION_REQUIRED`, `APPROVAL_REQUIRED`), pin clauses/version/evidence/expiry, ignore untrusted LLM overrides |
+| `POST /api/v1/approvals` | `approvals:create` | Persist `T2` approval request with exact `parameters_hash`, minor-unit amount, before/after preview, and baseline `source_state_hash` |
+| `GET /api/v1/approvals` & `GET /api/v1/approvals/{approval_id}` | `approvals:read` | Tenant-scoped listing and inspection of approval requests (`PENDING`, `PARTIALLY_APPROVED`, `APPROVED`, `REJECTED`, `INFO_REQUESTED`, `EXPIRED`, `INVALIDATED`, `EXECUTED`) |
+| `POST /api/v1/approvals/{approval_id}/approve` | `approvals:decide` | Authorized role approval with anti-self-approval (`403`) & two-person dual-approver check (`409`), minting single-use HMAC-bound credential |
+| `POST /api/v1/approvals/{approval_id}/reject` | `approvals:decide` | Reject approval request and revoke unconsumed credentials |
+| `POST /api/v1/approvals/{approval_id}/request-info` | `approvals:decide` | Transition approval to `INFO_REQUESTED` with clarification prompt |
+| `POST /api/v1/approvals/expire-stale` | `approvals:decide` | Expire stale approval requests past `expires_at` and revoke credentials |
+| `POST /api/v1/approvals/{approval_id}/execute` | `approvals:execute` | Verify cryptographic HMAC binding, single-use & expiry, re-evaluate live CRM/OMS/Billing/Carrier state pre-execution (`409` invalidation if changed), and execute non-disbursement action |
 
 ### Phase 05 Enterprise Knowledge & Retrieval Endpoints
 
@@ -145,3 +166,5 @@ Strictly isolated from production (`quorum_env=production` or `quorum_sandbox_en
 | **Ticketing** | `/api/v1/sandbox/ticketing` | `GET /tickets`, `GET /tickets/{id}`, `POST /tickets`, `POST /tickets/{id}/transition` |
 | **Payments (Drafts Only)** | `/api/v1/sandbox/payments` | `GET /eligibility/{order_id}`, `GET /refund-drafts`, `POST /refund-drafts`, `PATCH /refund-drafts/{id}/status` (`payments:approve_draft`, *no auto fund release*) |
 | **Sandbox Seeder** | `/api/v1/sandbox/admin` | `POST /seed` (`sandbox:seed`; also runnable via `python -m quorum_api.sandbox_seed`) |
+| **Phase 08–09 Workflows** | `/api/v1/workflows` | `GET /models/status`, `POST /cases`, `POST /{workflow_id}/resume`, `POST /{workflow_id}/followup`, `POST /{workflow_id}/cancel`, `GET /{workflow_id}`, `GET /` (durable LangGraph checkpoints, explicit `outcome_type`, multi-intent `sub_issues`, and `OperationalEvent` telemetry) |
+| **Phase 10 Proof Receipts & Ledger** | `/api/v1/proofs`, `/api/v1/audit-ledger` | `GET /proofs/receipts`, `GET /proofs/receipts/{id}` (customer-safe for `customer`), `GET /proofs/receipts/{id}/customer-view`, `POST /audit-ledger/checkpoints`, `GET /audit-ledger/verify`, `GET /audit-ledger/export` |
