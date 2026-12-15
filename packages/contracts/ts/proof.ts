@@ -35,3 +35,23 @@ export interface LedgerIntegrityReport {
   limitations_notice: string;
   verified_at: string;
 }
+
+export interface AuditCheckpointOut {
+  checkpoint_id: string;
+  tenant_id: string;
+  through_seq_id: number;
+  head_entry_id: string;
+  head_hash: string;
+  entry_count: number;
+  checkpoint_hmac: string;
+  anchor_uri?: string | null;
+  created_at: string;
+}
+
+export interface AuditLedgerExportOut {
+  tenant_id: string;
+  exported_at: string;
+  integrity: LedgerIntegrityReport;
+  entries: Array<Record<string, unknown>>;
+  checkpoints: AuditCheckpointOut[];
+}

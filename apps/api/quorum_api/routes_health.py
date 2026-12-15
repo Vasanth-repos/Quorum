@@ -9,6 +9,7 @@ from quorum_api.dependencies import (
     check_redis_health,
     check_s3_health,
     check_worker_health,
+    run_dependency_probes,
 )
 from quorum_api.worker_client import get_celery_client
 
@@ -31,12 +32,14 @@ def liveness() -> LivenessResponse:
 
 @router.get("/health/ready", response_model=ReadinessResponse)
 def readiness(response: Response) -> ReadinessResponse:
-    deps = [
-        check_database_health(),
-        check_redis_health(),
-        check_s3_health(),
-        check_worker_health(get_celery_client()),
-    ]
+    deps = run_dependency_probes(
+        [
+            check_database_health,
+            check_redis_health,
+            check_s3_health,
+            lambda: check_worker_health(get_celery_client()),
+        ]
+    )
     all_up = all(d.status == "up" for d in deps)
     if not all_up:
         response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE

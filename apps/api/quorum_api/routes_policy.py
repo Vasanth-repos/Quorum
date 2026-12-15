@@ -16,6 +16,7 @@ from quorum_contracts import (
 from sqlalchemy.orm import Session
 
 from quorum_api.db import get_db
+from quorum_api.orchestrator_db import WorkflowRunRecord
 from quorum_api.policy import (
     approve_request,
     create_approval_request,
@@ -26,6 +27,7 @@ from quorum_api.policy import (
     request_more_info,
 )
 from quorum_api.policy_db import ApprovalRequestRecord
+from quorum_api.routes_workflows import _notify_portal_ws_for_workflow
 from quorum_api.security.rbac import Principal, require_permission
 
 router = APIRouter(prefix="/api/v1", tags=["policy-and-approvals"])
@@ -121,6 +123,17 @@ def get_approval_endpoint(
     return _approval_out(req)
 
 
+def _notify_approval_change(db: Session, *, tenant_id: str, case_id: str, detail: str) -> None:
+    wf = (
+        db.query(WorkflowRunRecord)
+        .filter(WorkflowRunRecord.tenant_id == tenant_id, WorkflowRunRecord.case_id == case_id)
+        .order_by(WorkflowRunRecord.updated_at.desc())
+        .first()
+    )
+    if wf is not None:
+        _notify_portal_ws_for_workflow(db, wf, detail=detail)
+
+
 @router.post("/approvals/{approval_id}/approve", response_model=ApprovalRequestOut)
 def approve_approval_endpoint(
     approval_id: str,
@@ -128,7 +141,11 @@ def approve_approval_endpoint(
     principal: Principal = Depends(require_permission("approvals:decide")),
     db: Session = Depends(get_db),
 ) -> ApprovalRequestOut:
-    return approve_request(db, approval_id=approval_id, principal=principal, note=body.note)
+    out = approve_request(db, approval_id=approval_id, principal=principal, note=body.note)
+    _notify_approval_change(
+        db, tenant_id=out.tenant_id, case_id=out.case_id, detail=f"Approval status updated: {out.status}"
+    )
+    return out
 
 
 @router.post("/approvals/{approval_id}/reject", response_model=ApprovalRequestOut)
@@ -138,7 +155,11 @@ def reject_approval_endpoint(
     principal: Principal = Depends(require_permission("approvals:decide")),
     db: Session = Depends(get_db),
 ) -> ApprovalRequestOut:
-    return reject_request(db, approval_id=approval_id, principal=principal, note=body.note)
+    out = reject_request(db, approval_id=approval_id, principal=principal, note=body.note)
+    _notify_approval_change(
+        db, tenant_id=out.tenant_id, case_id=out.case_id, detail=f"Approval status updated: {out.status}"
+    )
+    return out
 
 
 @router.post("/approvals/{approval_id}/request-info", response_model=ApprovalRequestOut)

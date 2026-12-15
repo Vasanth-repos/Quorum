@@ -32,7 +32,12 @@ class S3StorageClient:
             aws_access_key_id=config.access_key_id,
             aws_secret_access_key=config.secret_access_key,
             region_name=config.region,
-            config=Config(s3={"addressing_style": "path"}, connect_timeout=3, read_timeout=5),
+            config=Config(
+                s3={"addressing_style": "path"},
+                connect_timeout=0.8,
+                read_timeout=2,
+                retries={"max_attempts": 1},
+            ),
         )
 
     def ensure_bucket(self) -> None:

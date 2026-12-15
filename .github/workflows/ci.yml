@@ -31,7 +31,10 @@ jobs:
       - name: Mypy type check
         run: mypy
 
-      - name: Run Phase 01 pytest suite (unit, integration, e2e)
+      - name: Static security, secret scan, and staging DAST check
+        run: python scripts/security_scan.py
+
+      - name: Run full pytest suite (unit, integration, evaluation, security, e2e)
         run: pytest -v tests
 
   web-foundation:

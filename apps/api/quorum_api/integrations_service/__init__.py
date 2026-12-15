@@ -1,0 +1,51 @@
+from quorum_api.integrations_service.dispatch import (
+    effective_adapter_capability_flags,
+    enforce_connector_capabilities_for_tool,
+    try_execute_external_mcp_tool,
+)
+from quorum_api.integrations_service.runtime import (
+    build_connector_instance,
+    clear_connector_transports,
+    ensure_domain_entry_valid,
+    get_active_connector,
+    process_connector_webhook,
+    reconcile_tenant_connectors,
+    refresh_connector_oauth_token,
+    register_connector_transport,
+    run_connector_sync,
+    test_connector_connection,
+    to_connector_out,
+    to_sync_out,
+    to_webhook_out,
+)
+from quorum_api.integrations_service.vault import (
+    build_credential_hints,
+    decrypt_credentials,
+    encrypt_credentials,
+    validate_environment_isolation,
+    validate_least_privilege_scopes,
+)
+
+__all__ = [
+    "build_connector_instance",
+    "build_credential_hints",
+    "clear_connector_transports",
+    "decrypt_credentials",
+    "effective_adapter_capability_flags",
+    "encrypt_credentials",
+    "enforce_connector_capabilities_for_tool",
+    "ensure_domain_entry_valid",
+    "get_active_connector",
+    "process_connector_webhook",
+    "reconcile_tenant_connectors",
+    "refresh_connector_oauth_token",
+    "register_connector_transport",
+    "run_connector_sync",
+    "test_connector_connection",
+    "to_connector_out",
+    "to_sync_out",
+    "to_webhook_out",
+    "try_execute_external_mcp_tool",
+    "validate_environment_isolation",
+    "validate_least_privilege_scopes",
+]

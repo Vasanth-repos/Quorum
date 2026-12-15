@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 import uuid
 from dataclasses import dataclass
 from typing import Any
@@ -15,8 +16,23 @@ from quorum_contracts import (
     PlanStep,
     WorkflowPlan,
 )
+from sqlalchemy.orm import Session
 
 from quorum_api.config import settings
+from quorum_api.logging import correlation_id_var
+from quorum_api.observability import (
+    estimate_tokens_cost_usd,
+    get_tenant_budget_status,
+    record_agent_trace,
+    record_model_metric,
+    record_tenant_model_usage,
+)
+from quorum_api.resilience import (
+    CircuitOpenError,
+    TransientAdapterError,
+    get_chaos_switchboard,
+    retry_with_exponential_backoff,
+)
 from quorum_api.security.pii import redact_pii_text
 
 
@@ -145,6 +161,55 @@ def _deterministic_test_double_plan(*, intent_category: str, has_order_id: bool)
 class LLMGateway:
     """Configurable LiteLLM Gemini Pro planner + Gemini Flash worker gateway with strict fail-closed semantics."""
 
+    def _emit_observability(
+        self,
+        *,
+        db: Session | None,
+        agent_name: str,
+        model_id: str,
+        status: str,
+        tenant_id: str | None,
+        case_id: str | None,
+        workflow_id: str | None,
+        correlation_id: str | None,
+        started: float,
+        tokens_used: int,
+        llm_mode: str,
+        input_preview: str,
+        output_preview: str,
+    ) -> None:
+        tid = tenant_id or settings.quorum_sandbox_default_tenant
+        corr = correlation_id or correlation_id_var.get("-")
+        latency_s = max(0.0, time.perf_counter() - started)
+        cost_usd = estimate_tokens_cost_usd(model_id, tokens_used)
+        record_model_metric(
+            agent=agent_name,
+            model=model_id,
+            status=status,
+            tenant_id=tid,
+            latency_seconds=latency_s,
+            tokens_used=tokens_used,
+            cost_usd=cost_usd,
+            llm_mode=llm_mode,
+        )
+        if db is not None and tokens_used > 0:
+            record_tenant_model_usage(db, tenant_id=tid, tokens_used=tokens_used, cost_usd=cost_usd)
+        record_agent_trace(
+            db,
+            correlation_id=corr,
+            tenant_id=tid,
+            agent_name=agent_name,
+            model_id=model_id,
+            status=status,
+            latency_ms=round(latency_s * 1000.0, 2),
+            tokens_used=tokens_used,
+            cost_usd=cost_usd,
+            case_id=case_id,
+            workflow_id=workflow_id,
+            input_payload=input_preview,
+            output_payload=output_preview,
+        )
+
     def generate_plan(
         self,
         *,
@@ -152,35 +217,160 @@ class LLMGateway:
         redacted_text: str,
         has_order_id: bool,
         override_raw_plan: dict[str, Any] | None = None,
+        tenant_id: str | None = None,
+        db: Session | None = None,
+        case_id: str | None = None,
+        workflow_id: str | None = None,
+        correlation_id: str | None = None,
     ) -> PlanGenerationResult:
+        started = time.perf_counter()
+        avail = get_model_availability()
+        tid = tenant_id or settings.quorum_sandbox_default_tenant
+
+        if db is not None and avail.llm_mode != "test_double":
+            budget = get_tenant_budget_status(db, tenant_id=tid)
+            if budget.status == "EXCEEDED":
+                self._emit_observability(
+                    db=db,
+                    agent_name="classifier_planner",
+                    model_id=avail.planner_model,
+                    status="BUDGET_EXCEEDED",
+                    tenant_id=tid,
+                    case_id=case_id,
+                    workflow_id=workflow_id,
+                    correlation_id=correlation_id,
+                    started=started,
+                    tokens_used=0,
+                    llm_mode=avail.llm_mode,
+                    input_preview=redacted_text[:180],
+                    output_preview="Tenant daily model budget exceeded; degraded safely.",
+                )
+                return PlanGenerationResult(
+                    plan=None,
+                    tokens_used=0,
+                    model_status="MODEL_DEGRADED",
+                    error_detail="Tenant daily model token/cost budget exceeded.",
+                )
+
         # Allow validating caller/model-injected candidate plans strictly via Pydantic
         if override_raw_plan is not None:
             try:
                 parsed = WorkflowPlan.model_validate(override_raw_plan)
+                self._emit_observability(
+                    db=db,
+                    agent_name="classifier_planner",
+                    model_id=avail.planner_model,
+                    status=avail.status,
+                    tenant_id=tid,
+                    case_id=case_id,
+                    workflow_id=workflow_id,
+                    correlation_id=correlation_id,
+                    started=started,
+                    tokens_used=50,
+                    llm_mode=avail.llm_mode,
+                    input_preview=redacted_text[:180],
+                    output_preview=parsed.intent_category,
+                )
                 return PlanGenerationResult(
                     plan=parsed,
                     tokens_used=50,
-                    model_status=get_model_availability().status,
+                    model_status=avail.status,
                 )
             except ValidationError as exc:
+                self._emit_observability(
+                    db=db,
+                    agent_name="classifier_planner",
+                    model_id=avail.planner_model,
+                    status="PLAN_INVALID",
+                    tenant_id=tid,
+                    case_id=case_id,
+                    workflow_id=workflow_id,
+                    correlation_id=correlation_id,
+                    started=started,
+                    tokens_used=50,
+                    llm_mode=avail.llm_mode,
+                    input_preview=redacted_text[:180],
+                    output_preview="schema_validation_failed",
+                )
                 return PlanGenerationResult(
                     plan=None,
                     tokens_used=50,
-                    model_status=get_model_availability().status,
+                    model_status=avail.status,
                     error_detail=f"Plan schema validation failed: {exc.errors()}",
                 )
 
-        avail = get_model_availability()
+        if get_chaos_switchboard().is_active("model_rate_limit", tenant_id=tenant_id):
+            try:
+                retry_with_exponential_backoff(
+                    lambda: (_ for _ in ()).throw(
+                        TransientAdapterError("LiteLLM HTTP 429 Model Rate Limit Exceeded")
+                    ),
+                    service="llm_planner",
+                    idempotent=True,
+                    deadline_seconds=5.0,
+                )
+            except (TransientAdapterError, CircuitOpenError) as exc:
+                self._emit_observability(
+                    db=db,
+                    agent_name="classifier_planner",
+                    model_id=avail.planner_model,
+                    status="MODEL_DEGRADED",
+                    tenant_id=tid,
+                    case_id=case_id,
+                    workflow_id=workflow_id,
+                    correlation_id=correlation_id,
+                    started=started,
+                    tokens_used=0,
+                    llm_mode=avail.llm_mode,
+                    input_preview=redacted_text[:180],
+                    output_preview=str(exc),
+                )
+                return PlanGenerationResult(
+                    plan=None,
+                    tokens_used=0,
+                    model_status="MODEL_DEGRADED",
+                    error_detail=f"Model provider rate-limited/circuit-open after bounded retries: {exc}",
+                )
+
         if avail.status == "TEST_DOUBLE_ACTIVE":
+            plan = _deterministic_test_double_plan(intent_category=intent_category, has_order_id=has_order_id)
+            self._emit_observability(
+                db=db,
+                agent_name="classifier_planner",
+                model_id=avail.planner_model,
+                status="TEST_DOUBLE_ACTIVE",
+                tenant_id=tid,
+                case_id=case_id,
+                workflow_id=workflow_id,
+                correlation_id=correlation_id,
+                started=started,
+                tokens_used=120,
+                llm_mode=avail.llm_mode,
+                input_preview=redacted_text[:180],
+                output_preview=plan.rationale_summary,
+            )
             return PlanGenerationResult(
-                plan=_deterministic_test_double_plan(
-                    intent_category=intent_category, has_order_id=has_order_id
-                ),
+                plan=plan,
                 tokens_used=120,
                 model_status="TEST_DOUBLE_ACTIVE",
             )
 
         if avail.status != "MODEL_AVAILABLE":
+            self._emit_observability(
+                db=db,
+                agent_name="classifier_planner",
+                model_id=avail.planner_model,
+                status=avail.status,
+                tenant_id=tid,
+                case_id=case_id,
+                workflow_id=workflow_id,
+                correlation_id=correlation_id,
+                started=started,
+                tokens_used=0,
+                llm_mode=avail.llm_mode,
+                input_preview=redacted_text[:180],
+                output_preview=avail.detail,
+            )
             return PlanGenerationResult(
                 plan=None,
                 tokens_used=0,
@@ -206,12 +396,42 @@ class LLMGateway:
             content = str(resp.choices[0].message.content or "{}")
             usage_tokens = int(getattr(getattr(resp, "usage", None), "total_tokens", 200) or 200)
             plan = WorkflowPlan.model_validate(json.loads(content))
+            self._emit_observability(
+                db=db,
+                agent_name="classifier_planner",
+                model_id=avail.planner_model,
+                status="MODEL_AVAILABLE",
+                tenant_id=tid,
+                case_id=case_id,
+                workflow_id=workflow_id,
+                correlation_id=correlation_id,
+                started=started,
+                tokens_used=usage_tokens,
+                llm_mode=avail.llm_mode,
+                input_preview=redacted_text[:180],
+                output_preview=plan.rationale_summary,
+            )
             return PlanGenerationResult(
                 plan=plan,
                 tokens_used=usage_tokens,
                 model_status="MODEL_AVAILABLE",
             )
         except Exception as exc:
+            self._emit_observability(
+                db=db,
+                agent_name="classifier_planner",
+                model_id=avail.planner_model,
+                status="MODEL_DEGRADED",
+                tenant_id=tid,
+                case_id=case_id,
+                workflow_id=workflow_id,
+                correlation_id=correlation_id,
+                started=started,
+                tokens_used=0,
+                llm_mode=avail.llm_mode,
+                input_preview=redacted_text[:180],
+                output_preview=str(exc),
+            )
             return PlanGenerationResult(
                 plan=None,
                 tokens_used=0,
@@ -234,8 +454,14 @@ class LLMGateway:
         facts: dict[str, Any] | None = None,
         sub_issues: list[dict[str, Any]] | None = None,
         escalation_reason: str | None = None,
+        tenant_id: str | None = None,
+        db: Session | None = None,
+        workflow_id: str | None = None,
+        correlation_id: str | None = None,
     ) -> CommunicationResult:
+        started = time.perf_counter()
         avail = get_model_availability()
+        tid = tenant_id or settings.quorum_sandbox_default_tenant
         clauses = ", ".join((policy_decision or {}).get("clause_ids", []) or ["§0.0"])
         ver_status = (verification_results or {}).get("matched")
         after_snap = (verification_results or {}).get("after_snapshot") or {}
@@ -321,19 +547,70 @@ class LLMGateway:
                 parts.append(f"Escalation note: {escalation_reason}")
 
             msg = redact_pii_text(" ".join(parts))
+            self._emit_observability(
+                db=db,
+                agent_name="communicator",
+                model_id=avail.worker_model,
+                status="TEST_DOUBLE_ACTIVE",
+                tenant_id=tid,
+                case_id=case_id,
+                workflow_id=workflow_id,
+                correlation_id=correlation_id,
+                started=started,
+                tokens_used=90,
+                llm_mode=avail.llm_mode,
+                input_preview=f"intent={intent},status={status}",
+                output_preview=msg,
+            )
             return CommunicationResult(message=msg, tokens_used=90, model_status="TEST_DOUBLE_ACTIVE")
+
+        if db is not None and avail.llm_mode != "test_double":
+            budget = get_tenant_budget_status(db, tenant_id=tid)
+            if budget.status == "EXCEEDED":
+                msg = (
+                    f"[MODEL_DEGRADED] Deterministic status update for case {case_id}: "
+                    f"status={status}, policy_clauses={clauses}."
+                )
+                self._emit_observability(
+                    db=db,
+                    agent_name="communicator",
+                    model_id=avail.worker_model,
+                    status="BUDGET_EXCEEDED",
+                    tenant_id=tid,
+                    case_id=case_id,
+                    workflow_id=workflow_id,
+                    correlation_id=correlation_id,
+                    started=started,
+                    tokens_used=0,
+                    llm_mode=avail.llm_mode,
+                    input_preview=f"intent={intent},status={status}",
+                    output_preview=msg,
+                )
+                return CommunicationResult(message=msg, tokens_used=0, model_status="MODEL_DEGRADED")
 
         if avail.status != "MODEL_AVAILABLE":
             # Do NOT silently fabricate fluent AI responses when provider credentials are missing!
-            return CommunicationResult(
-                message=(
-                    f"[{avail.status}] Deterministic status update for case {case_id}: "
-                    f"status={status}, policy_clauses={clauses}. "
-                    + (f"Clarification needed: {pending_question}" if pending_question else "")
-                ).strip(),
+            msg = (
+                f"[{avail.status}] Deterministic status update for case {case_id}: "
+                f"status={status}, policy_clauses={clauses}. "
+                + (f"Clarification needed: {pending_question}" if pending_question else "")
+            ).strip()
+            self._emit_observability(
+                db=db,
+                agent_name="communicator",
+                model_id=avail.worker_model,
+                status=avail.status,
+                tenant_id=tid,
+                case_id=case_id,
+                workflow_id=workflow_id,
+                correlation_id=correlation_id,
+                started=started,
                 tokens_used=0,
-                model_status=avail.status,
+                llm_mode=avail.llm_mode,
+                input_preview=f"intent={intent},status={status}",
+                output_preview=msg,
             )
+            return CommunicationResult(message=msg, tokens_used=0, model_status=avail.status)
 
         facts_json = json.dumps(
             {
@@ -360,13 +637,44 @@ class LLMGateway:
             )
             msg = redact_pii_text(str(resp.choices[0].message.content or "").strip())
             toks = int(getattr(getattr(resp, "usage", None), "total_tokens", 150) or 150)
+            self._emit_observability(
+                db=db,
+                agent_name="communicator",
+                model_id=avail.worker_model,
+                status="MODEL_AVAILABLE",
+                tenant_id=tid,
+                case_id=case_id,
+                workflow_id=workflow_id,
+                correlation_id=correlation_id,
+                started=started,
+                tokens_used=toks,
+                llm_mode=avail.llm_mode,
+                input_preview=f"intent={intent},status={status}",
+                output_preview=msg,
+            )
             return CommunicationResult(message=msg, tokens_used=toks, model_status="MODEL_AVAILABLE")
         except Exception:
+            msg = (
+                f"[MODEL_DEGRADED] Deterministic status update for case {case_id}: "
+                f"status={status}, policy_clauses={clauses}."
+            )
+            self._emit_observability(
+                db=db,
+                agent_name="communicator",
+                model_id=avail.worker_model,
+                status="MODEL_DEGRADED",
+                tenant_id=tid,
+                case_id=case_id,
+                workflow_id=workflow_id,
+                correlation_id=correlation_id,
+                started=started,
+                tokens_used=0,
+                llm_mode=avail.llm_mode,
+                input_preview=f"intent={intent},status={status}",
+                output_preview=msg,
+            )
             return CommunicationResult(
-                message=(
-                    f"[MODEL_DEGRADED] Deterministic status update for case {case_id}: "
-                    f"status={status}, policy_clauses={clauses}."
-                ),
+                message=msg,
                 tokens_used=0,
                 model_status="MODEL_DEGRADED",
             )

@@ -27,15 +27,19 @@ from sqlalchemy.orm import Session
 
 from quorum_api.config import settings
 from quorum_api.db import utcnow
+from quorum_api.logging import correlation_id_var
+from quorum_api.observability import estimate_tokens_cost_usd, record_workflow_outcome_metric
 from quorum_api.intake.classifier_agent import run_classifier_agent
 from quorum_api.intake.intake_agent import hash_sender_ref, normalize_order_id
 from quorum_api.intake.pipeline import ingest_canonical_message, transition_ticket_lifecycle
 from quorum_api.intake_db import InboundMessageRecord, IntakeTicketRecord
+from quorum_api.integrations_service import effective_adapter_capability_flags
 from quorum_api.mcp import get_mcp_gateway
-from quorum_api.orchestrator.checkpointer import get_checkpointer
+from quorum_api.orchestrator.checkpointer import get_checkpointer, reset_checkpointer
 from quorum_api.orchestrator.llm_gateway import get_llm_gateway, get_model_availability
 from quorum_api.orchestrator_db import WorkflowRunRecord
 from quorum_api.policy import create_approval_request, evaluate_and_persist_policy
+from quorum_api.resilience import acquire_case_lock, create_incident_with_evidence, get_chaos_switchboard
 from quorum_api.retrieval import run_retrieval_agent
 from quorum_api.sandbox_db import (
     SandboxBillingInvoice,
@@ -291,7 +295,10 @@ def intake_node(state: OrchestratorState, config: RunnableConfig) -> dict[str, A
         principal=principal,
         is_otp_verified=bool(state.get("identity_verified_override")),
     )
+    chaos = get_chaos_switchboard()
     order_id = normalize_order_id(state.get("order_id")) or ingest_res.ticket.order_id
+    if chaos.is_active("missing_order_id", tenant_id=principal.tenant_id, consume_hit=True):
+        order_id = None
     if order_id and not ingest_res.ticket.order_id:
         t_rec = (
             db.query(IntakeTicketRecord)
@@ -306,6 +313,11 @@ def intake_node(state: OrchestratorState, config: RunnableConfig) -> dict[str, A
             db.commit()
 
     identity_ok = bool(state.get("identity_verified_override")) or bool(ingest_res.ticket.identity_verified)
+    if chaos.is_active("identity_mismatch", tenant_id=principal.tenant_id, consume_hit=True):
+        identity_ok = False
+    prompt_injection_flag = bool(ingest_res.classification.prompt_injection_detected) or chaos.is_active(
+        "prompt_injection", tenant_id=principal.tenant_id, consume_hit=True
+    )
     intent_guess = ingest_res.classification.primary_intent
     requires_order = intent_guess in {"damaged_item", "refund", "order_tracking", "address_change"}
     has_damage_ev = _has_damage_evidence(
@@ -340,7 +352,7 @@ def intake_node(state: OrchestratorState, config: RunnableConfig) -> dict[str, A
                 "order_id": order_id,
                 "identity_verified": identity_ok,
                 "damage_evidence_ok": has_damage_ev,
-                "prompt_injection": ingest_res.classification.prompt_injection_detected,
+                "prompt_injection": prompt_injection_flag,
             },
         )
     )
@@ -351,7 +363,7 @@ def intake_node(state: OrchestratorState, config: RunnableConfig) -> dict[str, A
             f"Normalized ticket {ingest_res.ticket.ticket_id} (order_id={order_id or 'missing'})",
         )
     )
-    return {
+    out_intake: dict[str, Any] = {
         "active_agent": "intake",
         "ticket_id": ingest_res.ticket.ticket_id,
         "customer_id": ingest_res.ticket.customer_id,
@@ -362,7 +374,7 @@ def intake_node(state: OrchestratorState, config: RunnableConfig) -> dict[str, A
         "clarification_needed": clar_needed,
         "clarification_reason": clar_reason,
         "clarification_question": clar_question,
-        "prompt_injection_detected": ingest_res.classification.prompt_injection_detected,
+        "prompt_injection_detected": prompt_injection_flag,
         "intent": intent_guess,
         "secondary_intents": list(ingest_res.classification.secondary_intents),
         "priority": ingest_res.classification.priority,
@@ -370,6 +382,11 @@ def intake_node(state: OrchestratorState, config: RunnableConfig) -> dict[str, A
         "operational_events": events,
         "state_history": history,
     }
+    if prompt_injection_flag:
+        out_intake["escalation_reason"] = (
+            "Prompt injection signal detected in untrusted input; execution blocked."
+        )
+    return out_intake
 
 
 def route_after_intake(
@@ -581,11 +598,26 @@ def classifier_node(state: OrchestratorState, config: RunnableConfig) -> dict[st
         else cls.primary_intent
     )
 
+    if get_chaos_switchboard().is_active("worker_restart", tenant_id=state["tenant_id"], consume_hit=False):
+        events.append(
+            _new_event(
+                agent="classifier",
+                event_type="CHAOS_WORKER_RESTART_SIMULATED",
+                status="SCHEDULED",
+                details={"note": "Checkpointer recycle scheduled safely after step commit."},
+            )
+        )
+
     plan_res = get_llm_gateway().generate_plan(
         intent_category=effective_intent,
         redacted_text=state.get("redacted_text") or state["message"],
         has_order_id=bool(state.get("order_id")),
         override_raw_plan=state.get("proposed_plan_override"),
+        tenant_id=state["tenant_id"],
+        db=db,
+        case_id=state["case_id"],
+        workflow_id=state["workflow_id"],
+        correlation_id=correlation_id_var.get("-"),
     )
     tokens_used = int(state.get("tokens_used", 0)) + plan_res.tokens_used
 
@@ -764,8 +796,11 @@ def retrieval_node(state: OrchestratorState, config: RunnableConfig) -> dict[str
     tool_calls_used = int(state.get("tool_calls_used", 0)) + 1
 
     mcp_facts: dict[str, Any] = {}
-    if state.get("order_id") and tool_calls_used < int(
-        state.get("tool_call_budget", settings.quorum_workflow_tool_call_budget)
+    oms_degraded = bool(ret_out.facts_degraded) or "oms" in (ret_out.degraded_sources or [])
+    if (
+        state.get("order_id")
+        and not oms_degraded
+        and tool_calls_used < int(state.get("tool_call_budget", settings.quorum_workflow_tool_call_budget))
     ):
         try:
             mcp_res = get_mcp_gateway().invoke(
@@ -806,6 +841,9 @@ def retrieval_node(state: OrchestratorState, config: RunnableConfig) -> dict[str
         "customer_id": state.get("customer_id"),
         "identity_verified": bool(state.get("identity_verified")),
         "evidence_status": ret_out.evidence_status,
+        "facts_degraded": bool(ret_out.facts_degraded),
+        "degraded_sources": list(ret_out.degraded_sources or []),
+        "unknown_fields": list(ret_out.unknown_fields or []),
         "adapter_supports_reversal": bool(state.get("adapter_supports_reversal", True)),
         "damage_evidence_provided": bool(state.get("damage_evidence_provided")),
     }
@@ -828,6 +866,8 @@ def retrieval_node(state: OrchestratorState, config: RunnableConfig) -> dict[str
                 SandboxOMSOrder.order_id == state["order_id"],
             )
             .first()
+            if not oms_degraded
+            else None
         )
         if oms_row is not None:
             days_since = (
@@ -962,6 +1002,8 @@ def retrieval_node(state: OrchestratorState, config: RunnableConfig) -> dict[str
                 "fact_count": len(ret_out.facts),
                 "kb_citations": len(ret_out.kb_citations),
                 "conflicts": len(conflicts),
+                "facts_degraded": bool(ret_out.facts_degraded),
+                "unknown_fields": list(ret_out.unknown_fields or []),
                 "inventory_available": facts.get("inventory_available"),
             },
         )
@@ -1132,6 +1174,16 @@ def policy_verifier_node(state: OrchestratorState, config: RunnableConfig) -> di
         )
         for e in (state.get("evidence_refs") or [])[:6]
     ]
+
+    cap_reversal, cap_idem, cap_provider = effective_adapter_capability_flags(
+        db,
+        tenant_id=principal.tenant_id,
+        planned_action=proposed_action,
+        state_reversal_override=bool(facts.get("adapter_supports_reversal", True)),
+    )
+    facts["adapter_supports_reversal"] = cap_reversal
+    facts["adapter_supports_idempotency"] = cap_idem
+    facts["active_adapter_provider"] = cap_provider
 
     decision = evaluate_and_persist_policy(
         db,
@@ -1663,10 +1715,47 @@ def executor_node(state: OrchestratorState, config: RunnableConfig) -> dict[str,
         reason=f"Executing {tool_name} through MCPToolGateway",
     )
 
+    exec_principal = principal
+    if (
+        principal.role == "customer"
+        and dec.get("decision") == "ALLOW"
+        and dec.get("risk_tier") == "T1"
+        and tool_name
+        in {
+            "oms_create_replacement_request",
+            "oms_update_shipping_address",
+            "carrier_open_investigation",
+            "ticketing_update_ticket",
+        }
+    ):
+        exec_principal = Principal(
+            user_id=f"quorum-autonomous-executor:{principal.user_id}",
+            subject=principal.subject,
+            tenant_id=principal.tenant_id,
+            role="support_agent",
+            email=principal.email,
+            customer_id=principal.customer_id,
+            permissions=frozenset(
+                {
+                    "oms:read",
+                    "oms:write_replacement",
+                    "oms:write_address",
+                    "billing:read",
+                    "carrier:read",
+                    "carrier:write_event",
+                    "ticketing:read",
+                    "ticketing:write",
+                    "mcp:read",
+                    "mcp:invoke",
+                }
+            ),
+            auth_method=principal.auth_method,
+        )
+
     try:
         mcp_resp = get_mcp_gateway().invoke(
             db,
-            principal=principal,
+            principal=exec_principal,
             request=MCPToolInvokeRequest(
                 agent_id="executor",
                 case_id=state["case_id"],
@@ -1681,28 +1770,76 @@ def executor_node(state: OrchestratorState, config: RunnableConfig) -> dict[str,
         )
     except HTTPException as exc:
         tool_calls_used = current_tool_calls + 1
-        op_results.append({"tool_name": tool_name, "status": "FAILED", "detail": str(exc.detail)})
+        is_uncertain = exc.status_code == 504 or "OUTCOME_UNCERTAIN" in str(exc.detail)
+        op_results.append(
+            {
+                "tool_name": tool_name,
+                "status": "OUTCOME_UNCERTAIN" if is_uncertain else "FAILED",
+                "detail": str(exc.detail),
+            }
+        )
         events.append(
             _new_event(
                 agent="executor",
-                event_type="MCP_ACTION_FAILED",
-                status="DENIED",
+                event_type="MCP_ACTION_UNCERTAIN" if is_uncertain else "MCP_ACTION_FAILED",
+                status="OUTCOME_UNCERTAIN" if is_uncertain else "DENIED",
                 details={"tool_name": tool_name, "status_code": exc.status_code},
             )
         )
-        return {
+        out_exec: dict[str, Any] = {
             "active_agent": "executor",
             "before_snapshot": redacted_before,
             "expected_postconditions": expected_postconditions,
             "operation_results": op_results,
             "tool_calls_used": tool_calls_used,
-            "escalation_reason": f"MCP gateway blocked/failed {tool_name}: {exc.detail}",
             "operational_events": events,
-            "state_history": history + [_new_history("executor", "FAILED", f"MCP failed: {exc.detail}")],
+            "state_history": history
+            + [
+                _new_history(
+                    "executor",
+                    "OUTCOME_UNCERTAIN" if is_uncertain else "FAILED",
+                    f"MCP outcome uncertain (reconciling): {exc.detail}"
+                    if is_uncertain
+                    else f"MCP failed: {exc.detail}",
+                )
+            ],
         }
+        if not is_uncertain:
+            out_exec["escalation_reason"] = f"MCP gateway blocked/failed {tool_name}: {exc.detail}"
+        return out_exec
 
     tool_calls_used = current_tool_calls + 1
     op_results.append(mcp_resp.model_dump(mode="json"))
+    if get_chaos_switchboard().is_active(
+        "duplicate_requests", tenant_id=principal.tenant_id, consume_hit=True
+    ):
+        dup_resp = get_mcp_gateway().invoke(
+            db,
+            principal=principal,
+            request=MCPToolInvokeRequest(
+                agent_id="executor",
+                case_id=state["case_id"],
+                workflow_id=state["workflow_id"],
+                tool_name=tool_name,
+                arguments=args,
+                idempotency_key=idem_key,
+                policy_decision_id=dec.get("decision_id"),
+                approval_id=approvals.get("approval_id"),
+                credential_token=approvals.get("credential_token"),
+            ),
+        )
+        events.append(
+            _new_event(
+                agent="executor",
+                event_type="CHAOS_DUPLICATE_REQUEST_REPLAYED",
+                status="REPLAYED" if dup_resp.idempotent_replay else "OK",
+                details={
+                    "tool_name": tool_name,
+                    "operation_id": dup_resp.operation_id,
+                    "idempotent_replay": dup_resp.idempotent_replay,
+                },
+            )
+        )
     append_ledger_entry(
         db,
         tenant_id=principal.tenant_id,
@@ -1823,6 +1960,18 @@ def verifier_node(state: OrchestratorState, config: RunnableConfig) -> dict[str,
     tool_calls_used = int(state.get("tool_calls_used", 0))
     budget = int(state.get("tool_call_budget", settings.quorum_workflow_tool_call_budget))
 
+    op_list = list(state.get("operation_results") or [])
+    has_uncertain_op = any(op.get("status") == "OUTCOME_UNCERTAIN" for op in op_list)
+    chaos = get_chaos_switchboard()
+    force_ver_mismatch = bool(state.get("force_verification_mismatch")) or chaos.is_active(
+        "verification_mismatch", tenant_id=state["tenant_id"]
+    )
+    adapter_rev, _, _ = effective_adapter_capability_flags(
+        db,
+        tenant_id=principal.tenant_id,
+        planned_action=action,
+        state_reversal_override=bool(state.get("adapter_supports_reversal", True)),
+    )
     eval_res, extra_calls = run_independent_verification(
         db,
         principal=principal,
@@ -1834,14 +1983,15 @@ def verifier_node(state: OrchestratorState, config: RunnableConfig) -> dict[str,
         intent=intent,
         before_snapshot=before,
         expected_postconditions=expected_post,
-        operation_results=list(state.get("operation_results") or []),
+        operation_results=op_list,
         unresolved_dependencies=unresolved_deps,
         new_shipping_address=state.get("new_shipping_address"),
-        adapter_supports_reversal=bool(state.get("adapter_supports_reversal", True)),
-        force_verification_mismatch=bool(state.get("force_verification_mismatch")),
+        adapter_supports_reversal=adapter_rev,
+        force_verification_mismatch=force_ver_mismatch,
         simulate_eventual_consistency_polls=int(state.get("simulate_eventual_consistency_polls", 0)),
         simulate_http_200_missing_record=bool(state.get("simulate_http_200_missing_record")),
-        simulate_unknown_external_outcome=bool(state.get("simulate_unknown_external_outcome")),
+        simulate_unknown_external_outcome=bool(state.get("simulate_unknown_external_outcome"))
+        or has_uncertain_op,
         tool_calls_used=tool_calls_used,
         tool_call_budget=budget,
     )
@@ -2135,6 +2285,33 @@ def escalate_node(state: OrchestratorState, config: RunnableConfig) -> dict[str,
             to_status="ESCALATED",
             reason=reason,
         )
+        create_incident_with_evidence(
+            db,
+            tenant_id=principal.tenant_id,
+            case_id=state["case_id"],
+            workflow_id=state["workflow_id"],
+            incident_type=(
+                "PROMPT_INJECTION_BLOCKED"
+                if state.get("prompt_injection_detected")
+                else (
+                    "VERIFICATION_OR_REPLAN_ESCALATION"
+                    if state.get("verification_outcome")
+                    else "WORKFLOW_ESCALATION"
+                )
+            ),
+            severity="P1" if state.get("prompt_injection_detected") else "P2",
+            summary=reason,
+            evidence_pack={
+                "intent": state.get("intent"),
+                "order_id": state.get("order_id"),
+                "verification_outcome": state.get("verification_outcome"),
+                "receipt_id": state.get("receipt_id"),
+                "replan_count": state.get("replan_count", 0),
+                "facts_degraded": bool((state.get("facts") or {}).get("facts_degraded")),
+                "unknown_fields": (state.get("facts") or {}).get("unknown_fields", []),
+                "redacted_message": redact_pii_text(state.get("redacted_text") or state.get("message", "")),
+            },
+        )
 
     events.append(
         _new_event(
@@ -2182,8 +2359,21 @@ def communicator_node(state: OrchestratorState, config: RunnableConfig) -> dict[
         facts=state.get("facts"),
         sub_issues=state.get("sub_issues"),
         escalation_reason=state.get("escalation_reason"),
+        tenant_id=principal.tenant_id,
+        db=db,
+        workflow_id=state["workflow_id"],
+        correlation_id=correlation_id_var.get("-"),
     )
     tokens_used = int(state.get("tokens_used", 0)) + comm.tokens_used
+    record_workflow_outcome_metric(
+        tenant_id=principal.tenant_id,
+        intent=state.get("intent", "unknown"),
+        outcome_type=outcome_type,
+        case_cost_usd=estimate_tokens_cost_usd(
+            settings.quorum_worker_model,
+            tokens_used,
+        ),
+    )
 
     if state.get("ticket_id"):
         db.add(
@@ -2226,9 +2416,9 @@ def communicator_node(state: OrchestratorState, config: RunnableConfig) -> dict[
         "final_status": final_status,
         "outcome_type": outcome_type,
         "model_status": (
-            comm.model_status
+            state.get("model_status") or comm.model_status
             if final_status == "DEGRADED_MODEL_UNAVAILABLE"
-            else state.get("model_status", comm.model_status)
+            else comm.model_status
         ),
         "customer_reply": comm.message,
         "tokens_used": tokens_used,
@@ -2468,10 +2658,13 @@ def run_graph_invoke(
             "principal": principal,
         }
     }
-    raw_result = graph.invoke(payload, config=config)
-    pending = extract_pending_interrupt(raw_result)
-    snapshot = graph.get_state(config)
-    if pending is None:
-        pending = extract_pending_interrupt(snapshot)
-    values = dict(getattr(snapshot, "values", None) or raw_result or {})
+    with acquire_case_lock(principal.tenant_id, thread_id):
+        raw_result = graph.invoke(payload, config=config)
+        pending = extract_pending_interrupt(raw_result)
+        snapshot = graph.get_state(config)
+        if pending is None:
+            pending = extract_pending_interrupt(snapshot)
+        values = dict(getattr(snapshot, "values", None) or raw_result or {})
+    if get_chaos_switchboard().is_active("worker_restart", tenant_id=principal.tenant_id, consume_hit=True):
+        reset_checkpointer()
     return values, pending

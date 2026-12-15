@@ -8,11 +8,15 @@ from sqlalchemy import engine_from_config, pool, text
 from quorum_api.config import settings
 from quorum_api.db import Base
 import quorum_api.intake_db  # noqa: F401
+import quorum_api.integrations_db  # noqa: F401
 import quorum_api.knowledge_db  # noqa: F401
 import quorum_api.ledger_db  # noqa: F401
 import quorum_api.mcp_db  # noqa: F401
+import quorum_api.observability_db  # noqa: F401
 import quorum_api.orchestrator_db  # noqa: F401
 import quorum_api.policy_db  # noqa: F401
+import quorum_api.portal_db  # noqa: F401
+import quorum_api.recovery_db  # noqa: F401
 import quorum_api.sandbox_db  # noqa: F401
 import quorum_api.security_db  # noqa: F401
 

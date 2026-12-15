@@ -59,6 +59,18 @@ def _build_presidio_engines() -> tuple[AnalyzerEngine, AnonymizerEngine]:
     )
     registry.add_recognizer(
         PatternRecognizer(
+            supported_entity="QUORUM_OTP_CODE",
+            patterns=[
+                Pattern(
+                    "otp_code",
+                    r"(?i)\b(?:otp|one[-\s]?time\s*(?:passcode|password|code)|verification\s*code)\s*(?:is|:|=|#)?\s*\d{4,8}\b",
+                    0.95,
+                )
+            ],
+        )
+    )
+    registry.add_recognizer(
+        PatternRecognizer(
             supported_entity="EMAIL_ADDRESS",
             patterns=[
                 Pattern(
@@ -134,6 +146,7 @@ _OPERATORS = {
     "CREDIT_CARD": OperatorConfig("replace", {"new_value": "[REDACTED_CARD]"}),
     "IN_PAN": OperatorConfig("replace", {"new_value": "[REDACTED_PAN]"}),
     "QUORUM_SECRET_TOKEN": OperatorConfig("replace", {"new_value": "[REDACTED_SECRET]"}),
+    "QUORUM_OTP_CODE": OperatorConfig("replace", {"new_value": "[REDACTED_OTP]"}),
     "DEFAULT": OperatorConfig("replace", {"new_value": "[REDACTED_PII]"}),
 }
 
@@ -145,7 +158,14 @@ def redact_pii_text(text: str) -> str:
     results = _ANALYZER.analyze(
         text=text,
         language="en",
-        entities=["EMAIL_ADDRESS", "PHONE_NUMBER", "CREDIT_CARD", "IN_PAN", "QUORUM_SECRET_TOKEN"],
+        entities=[
+            "EMAIL_ADDRESS",
+            "PHONE_NUMBER",
+            "CREDIT_CARD",
+            "IN_PAN",
+            "QUORUM_SECRET_TOKEN",
+            "QUORUM_OTP_CODE",
+        ],
     )
     if not results:
         return text

@@ -1,0 +1,77 @@
+{
+  "title": "Quorum Autonomous Support Platform — Production Telemetry",
+  "uid": "quorum-prod-obs-v1",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "15s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "API Request Rate by Status Class",
+      "targets": [
+        { "expr": "sum by (status_class) (rate(quorum_http_requests_total[1m]))", "legendFormat": "{{status_class}}" }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "API p95 Request Latency (seconds)",
+      "targets": [
+        { "expr": "histogram_quantile(0.95, sum(rate(quorum_http_request_duration_seconds_bucket[5m])) by (le))", "legendFormat": "p95" }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "MCP Tool Execution Latency p95 (seconds)",
+      "targets": [
+        { "expr": "histogram_quantile(0.95, sum by (le, tool_name) (rate(quorum_mcp_tool_duration_seconds_bucket[5m])))", "legendFormat": "{{tool_name}}" }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Worker Queue Depth & Oldest Job Age (s)",
+      "targets": [
+        { "expr": "quorum_worker_queue_depth", "legendFormat": "queue_depth" },
+        { "expr": "quorum_worker_oldest_job_age_seconds", "legendFormat": "oldest_job_age_s" }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Model Latency & Token Consumption Rate",
+      "targets": [
+        { "expr": "sum by (tenant_id, model) (rate(quorum_model_tokens_total[5m]))", "legendFormat": "{{tenant_id}} {{model}}" }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "gauge",
+      "title": "Verified Resolution / Escalation / Approval Rates",
+      "targets": [
+        { "expr": "quorum_verified_resolution_rate", "legendFormat": "verified_resolution" },
+        { "expr": "quorum_escalation_rate", "legendFormat": "escalation" },
+        { "expr": "quorum_approval_rate", "legendFormat": "approval" }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "table",
+      "title": "Circuit Breaker States (0=CLOSED, 1=HALF_OPEN, 2=OPEN)",
+      "targets": [
+        { "expr": "quorum_circuit_breaker_state", "legendFormat": "{{service}}" }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "DB Pool Checked-Out Connections & Backpressure Rejections",
+      "targets": [
+        { "expr": "quorum_db_pool_checked_out", "legendFormat": "checked_out" },
+        { "expr": "rate(quorum_backpressure_rejections_total[5m])", "legendFormat": "backpressure_rejections" }
+      ]
+    }
+  ]
+}

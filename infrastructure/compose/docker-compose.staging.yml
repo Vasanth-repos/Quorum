@@ -1,0 +1,19 @@
+services:
+  api:
+    env_file:
+      - ../config/staging.env.example
+    environment:
+      QUORUM_ENV: staging
+      QUORUM_CHAOS_SWITCHBOARD_ENABLED: "true"
+      QUORUM_POLICY_PACK_PATH: /app/policies/quorum_synthetic_v1.yaml
+    restart: unless-stopped
+
+  worker:
+    env_file:
+      - ../config/staging.env.example
+    environment:
+      QUORUM_ENV: staging
+    restart: unless-stopped
+
+  web:
+    restart: unless-stopped

@@ -47,6 +47,8 @@ class IntakeTicketRecord(Base):
     prompt_injection_detected: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     clarification_needed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     clarification_question: Mapped[str | None] = mapped_column(Text, nullable=True)
+    assigned_to_user_id: Mapped[str | None] = mapped_column(String(64), index=True, nullable=True)
+    assigned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     duplicate_review_status: Mapped[str] = mapped_column(String(32), default="NONE", nullable=False)
     intake_snapshot_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
     classification_snapshot_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)

@@ -35,15 +35,31 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from quorum_api.db import utcnow
+from quorum_api.integrations_service import (
+    enforce_connector_capabilities_for_tool,
+    try_execute_external_mcp_tool,
+)
 from quorum_api.knowledge import hybrid_kb_search
+from quorum_api.logging import correlation_id_var
 from quorum_api.mcp.registry import FORBIDDEN_TOOL_NAMES, MCPToolSpec, TOOL_CATALOG
 from quorum_api.mcp_db import MCPOperationRecord
+from quorum_api.observability.metrics import record_mcp_tool_metric
 from quorum_api.policy.approvals import (
     _re_evaluate_live_source_state,
     _sign_credential_binding,
 )
 from quorum_api.policy.evaluator import canonical_json_hash, evaluate_policy_deterministic
 from quorum_api.policy_db import ApprovalCredentialRecord, ApprovalRequestRecord, PolicyDecisionRecord
+from quorum_api.resilience import (
+    CircuitOpenError,
+    ConcurrencyLimitError,
+    DeadlineExceededError,
+    TransientAdapterError,
+    emit_operational_alert,
+    enqueue_recovery_job,
+    get_chaos_switchboard,
+    retry_with_exponential_backoff,
+)
 from quorum_api.sandbox_db import (
     SandboxBillingInvoice,
     SandboxCarrierEvent,
@@ -61,6 +77,7 @@ from quorum_api.sandbox_db import (
 from quorum_api.security.audit import record_security_event
 from quorum_api.security.pii import mask_email, mask_phone, redact_pii_value
 from quorum_api.security.rbac import Principal
+from quorum_api.security_db import TenantRecord
 
 logger = logging.getLogger("quorum.mcp.gateway")
 
@@ -159,9 +176,11 @@ def _record_denied_operation(
             "agent_id": request.agent_id,
             "case_id": request.case_id,
             "workflow_id": request.workflow_id,
+            "correlation_id": correlation_id_var.get("-"),
             "reason": reason,
         },
     )
+    record_mcp_tool_metric(request.tool_name, risk_tier, "DENIED", float(latency_ms))
     db.commit()
 
 
@@ -198,6 +217,23 @@ class MCPToolGateway:
             )
 
         spec: MCPToolSpec = TOOL_CATALOG[request.tool_name]
+        tenant_row = db.query(TenantRecord).filter(TenantRecord.tenant_id == principal.tenant_id).first()
+        dep_mode = tenant_row.deployment_mode if tenant_row is not None else "consequential_human"
+        if dep_mode in ("shadow", "read_only") and spec.risk_tier != "T0":
+            _record_denied_operation(
+                db,
+                principal=principal,
+                request=request,
+                risk_tier=spec.risk_tier,
+                verification_strategy=spec.verification_strategy,
+                event_type="MCP_DEPLOYMENT_MODE_BLOCKED",
+                reason=f"Tenant deployment_mode='{dep_mode}' blocks write tool '{request.tool_name}'.",
+                started=started,
+            )
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Tenant deployment_mode='{dep_mode}' prohibits business write tool '{request.tool_name}'.",
+            )
         if request.agent_id not in spec.permitted_agents:
             _record_denied_operation(
                 db,
@@ -320,9 +356,13 @@ class MCPToolGateway:
                 db, principal=principal, spec=spec, args=validated_args, request=request, started=started
             )
 
-        # Step 7 (Remote uncertain simulation check before mutating DB or repeating non-idempotent write)
+        # Step 7 (Remote uncertain simulation / chaos check before mutating DB or repeating non-idempotent write)
         now = utcnow()
-        if spec.is_write and request.simulate_uncertain_remote_outcome:
+        payment_chaos_timeout = (
+            spec.tool_name == "payments_stage_refund_draft"
+            and get_chaos_switchboard().is_active("payment_draft_timeout", tenant_id=principal.tenant_id)
+        )
+        if spec.is_write and (request.simulate_uncertain_remote_outcome or payment_chaos_timeout):
             op_id = f"MCPOP-{uuid.uuid4().hex[:10].upper()}"
             redacted_in = redact_tool_payload(request.arguments)
             uncertain_rec = MCPOperationRecord(
@@ -349,17 +389,62 @@ class MCPToolGateway:
                 updated_at=now,
             )
             db.add(uncertain_rec)
+            enqueue_recovery_job(
+                db,
+                tenant_id=principal.tenant_id,
+                case_id=request.case_id,
+                workflow_id=request.workflow_id,
+                operation_id=op_id,
+                job_type="RECONCILE_UNCERTAIN_OP",
+                payload={"tool_name": spec.tool_name, "order_id": request.arguments.get("order_id")},
+                last_error="Remote provider timeout during write",
+            )
+            emit_operational_alert(
+                db,
+                tenant_id=principal.tenant_id,
+                severity="HIGH",
+                component=f"mcp:{spec.domain}",
+                alert_type="MCP_OUTCOME_UNCERTAIN",
+                message=f"Uncertain remote write outcome on {spec.tool_name} ({op_id}); recovery job queued.",
+                metadata={"operation_id": op_id, "case_id": request.case_id},
+            )
             db.commit()
             raise HTTPException(
                 status_code=status.HTTP_504_GATEWAY_TIMEOUT,
                 detail="Remote outcome uncertain (OUTCOME_UNCERTAIN); do not blindly repeat write — reconcile first.",
             )
 
-        # Execute typed tool operation safely
+        # Execute typed tool operation safely (bounded retries strictly for reads only; zero blind write retries!)
         try:
-            raw_output = self._execute_tool_impl(
-                db, principal=principal, spec=spec, args=validated_args, request=request
+            raw_output, _rep = retry_with_exponential_backoff(
+                lambda: self._execute_tool_impl(
+                    db, principal=principal, spec=spec, args=validated_args, request=request
+                ),
+                service=spec.domain,
+                idempotent=not spec.is_write,
+                deadline_seconds=spec.timeout_seconds,
             )
+        except (
+            CircuitOpenError,
+            ConcurrencyLimitError,
+            DeadlineExceededError,
+            TransientAdapterError,
+        ) as exc:
+            db.rollback()
+            emit_operational_alert(
+                db,
+                tenant_id=principal.tenant_id,
+                severity="HIGH",
+                component=f"mcp:{spec.domain}",
+                alert_type="MCP_ADAPTER_DEGRADED",
+                message=f"Adapter/circuit resilience safeguard triggered on {spec.tool_name}: {exc}",
+                metadata={"tool_name": spec.tool_name, "case_id": request.case_id},
+            )
+            db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=f"Upstream system temporarily unavailable for '{spec.tool_name}': {exc}",
+            ) from exc
         except IntegrityError as exc:
             db.rollback()
             # Concurrent duplicate race hit database UNIQUE constraint -> return conflict/replay cleanly
@@ -437,6 +522,7 @@ class MCPToolGateway:
                 "workflow_id": request.workflow_id,
                 "risk_tier": effective_tier,
                 "credential_id": consumed_cred_id,
+                "correlation_id": correlation_id_var.get("-"),
             },
         )
         logger.info(
@@ -448,9 +534,11 @@ class MCPToolGateway:
                 "case_id": request.case_id,
                 "workflow_id": request.workflow_id,
                 "risk_tier": effective_tier,
+                "correlation_id": correlation_id_var.get("-"),
                 "input_summary": redacted_in,
             },
         )
+        record_mcp_tool_metric(request.tool_name, effective_tier, "SUCCEEDED", float(latency_ms))
         db.commit()
 
         return MCPToolInvokeResponse(
@@ -479,7 +567,7 @@ class MCPToolGateway:
         request: MCPToolInvokeRequest,
         started: float,
     ) -> None:
-        if principal.role != "customer":
+        if principal.role != "customer" and not principal.user_id.startswith("quorum-autonomous-executor:"):
             return
         cid = principal.customer_id or "__none__"
         arg_cust = getattr(args, "customer_id", None)
@@ -830,6 +918,22 @@ class MCPToolGateway:
     ) -> dict[str, Any]:
         tid = principal.tenant_id
         now = utcnow()
+        enforce_connector_capabilities_for_tool(
+            db,
+            tenant_id=tid,
+            tool_name=spec.tool_name,
+            is_write=spec.risk_tier != "T0",
+        )
+        ext_res = try_execute_external_mcp_tool(
+            db,
+            principal=principal,
+            tool_name=spec.tool_name,
+            args=args,
+            idempotency_key=request.idempotency_key or "",
+            ticket_id=getattr(args, "ticket_id", None),
+        )
+        if ext_res is not None:
+            return ext_res
 
         if isinstance(args, CRMCustomerLookupArgs):
             q = db.query(SandboxCRMCustomer).filter(SandboxCRMCustomer.tenant_id == tid)

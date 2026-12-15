@@ -7,6 +7,7 @@ from typing import Any, Iterator
 from sqlalchemy import JSON, DateTime, String, Text, create_engine, event, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
+from sqlalchemy.pool import NullPool
 
 from quorum_api.config import settings
 
@@ -48,20 +49,52 @@ class SystemEventRecord(Base):
 def create_db_engine(database_url: str | None = None) -> Engine:
     url = database_url or settings.quorum_database_url
     if url.startswith("sqlite"):
-        eng = create_engine(url, connect_args={"check_same_thread": False, "timeout": 30}, future=True)
+        is_memory = ":memory:" in url
+        pool_kwargs: dict[str, Any] = {} if is_memory else {"poolclass": NullPool}
+        eng = create_engine(
+            url,
+            connect_args={"check_same_thread": False, "timeout": 60},
+            future=True,
+            **pool_kwargs,
+        )
 
         @event.listens_for(eng, "connect")
         def _set_sqlite_pragma(dbapi_connection: Any, _connection_record: Any) -> None:
             cursor = dbapi_connection.cursor()
             cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.execute("PRAGMA busy_timeout=60000")
             cursor.close()
 
+        if not is_memory:
+            try:
+                raw_conn = eng.raw_connection()
+                try:
+                    raw_conn.cursor().execute("PRAGMA journal_mode=WAL")
+                    raw_conn.cursor().execute("PRAGMA synchronous=NORMAL")
+                finally:
+                    raw_conn.close()
+            except Exception:
+                pass
+
         return eng
-    return create_engine(url, pool_pre_ping=True, future=True)
+    return create_engine(
+        url,
+        pool_pre_ping=True,
+        pool_size=int(settings.quorum_db_pool_size),
+        max_overflow=int(settings.quorum_db_max_overflow),
+        pool_timeout=int(settings.quorum_db_pool_timeout_seconds),
+        pool_recycle=int(settings.quorum_db_pool_recycle_seconds),
+        future=True,
+    )
 
 
 engine = create_db_engine()
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
+
+
+def dispose_db_engine() -> None:
+    """Release pooled connections cleanly during graceful application shutdown."""
+    engine.dispose()
 
 
 def get_db() -> Iterator[Session]:

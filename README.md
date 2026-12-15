@@ -2,7 +2,7 @@
 
 > **Investigate across enterprise systems, authorize deterministically, verify outcomes via read-back, and prove every resolution.**
 
-> **Status Notice (Phase 01 Foundation Complete — Pre-Production):** Quorum is **not yet production-ready**. Phase 01 established the maintainable monorepo foundation (`apps/api`, `apps/worker`, `apps/web`, `packages/contracts`, `integrations`, `policies`, `infrastructure`, `tests`). Business agent workflows are **not** wired into `apps/*` yet (the baseline prototype remains preserved in `backend/` and `frontend/` for phased migration in Phases 02–04). See [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md).
+> **Status (`1.0.0-rc1` — Staging-Ready / Pilot-Candidate Pre-Production):** All 17 implementation phases (`apps/api`, `apps/worker`, `apps/web`, `packages/contracts`, `integrations`, `policies`, `infrastructure`, `tests`, `scripts`, `docs`) are implemented and verified locally under SQLite WAL and `test_double`/`MockTransport` harnesses. External vendor sandboxes, live Gemini Pro/Flash model evaluation, and containerized PostgreSQL/Redis integration remain pending before production cutover. See [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md) and [docs/PRODUCTION_READINESS_CHECKLIST.md](docs/PRODUCTION_READINESS_CHECKLIST.md).
 
 ---
 
@@ -49,6 +49,12 @@ python -m venv .venv
 cd apps\api
 ..\..\.venv\Scripts\python.exe -m alembic upgrade head
 cd ..\..
+
+# Start API & Frontend locally (development auto-seeds demo users, orders & synthetic KB)
+# Terminal 1 (API :8000):
+$env:QUORUM_ENV="development"; $env:QUORUM_LLM_MODE="test_double"; .\.venv\Scripts\python.exe -m uvicorn quorum_api.main:app --app-dir apps\api --host 127.0.0.1 --port 8000
+# Terminal 2 (Web :5173):
+cd apps\web; npm run dev -- --host 127.0.0.1 --port 5173
 
 # Python lint, formatting, typecheck, and tests
 .\.venv\Scripts\python.exe -m ruff format --check packages integrations policies apps/api apps/worker tests

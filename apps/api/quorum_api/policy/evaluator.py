@@ -23,6 +23,7 @@ from quorum_api.db import utcnow
 from quorum_api.policy_db import PolicyDecisionRecord
 from quorum_api.security.audit import record_security_event
 from quorum_api.security.rbac import Principal
+from quorum_api.security_db import TenantRecord
 
 FORBIDDEN_DISBURSEMENT_ACTIONS = frozenset(
     {
@@ -65,6 +66,8 @@ def build_source_state_snapshot(facts: dict[str, Any]) -> dict[str, Any]:
         "amount_minor": amount_minor,
         "currency": str(facts.get("currency", "INR")).upper(),
         "evidence_status": str(facts.get("evidence_status", "COMPLETE")).upper(),
+        "facts_degraded": bool(facts.get("facts_degraded", False)),
+        "unknown_fields": list(facts.get("unknown_fields") or []),
         "adapter_supports_reversal": bool(facts.get("adapter_supports_reversal", True)),
         "hardware_fault": bool(facts.get("hardware_fault", False)),
         "private_data_operation": bool(facts.get("private_data_operation", False)),
@@ -259,8 +262,21 @@ def evaluate_policy_deterministic(
         return dec, snapshot, source_state_hash
 
     # 3. Rule lookup — unknown policies/intents strictly FAIL CLOSED
+    _LEGACY_INTENT_ALIASES = {
+        "damaged_item": "damaged_or_wrong_item",
+        "damaged_or_wrong_item": "damaged_item",
+        "refund": "refund_request",
+        "refund_request": "refund",
+        "address_change": "profile_or_address_update",
+        "profile_or_address_update": "address_change",
+        "troubleshooting": "technical_troubleshooting",
+        "technical_troubleshooting": "troubleshooting",
+    }
     rules_by_intent: dict[str, PolicyRuleSchema] = {r.applies_to: r for r in loaded_pack.rules}
-    rule = rules_by_intent.get(request.intent_category.strip().lower())
+    req_intent_key = request.intent_category.strip().lower()
+    rule = rules_by_intent.get(req_intent_key) or rules_by_intent.get(
+        _LEGACY_INTENT_ALIASES.get(req_intent_key, "")
+    )
     if rule is None:
         dec = PolicyDecisionOut(
             decision_id=f"POL-{uuid.uuid4().hex[:10].upper()}",
@@ -293,7 +309,47 @@ def evaluate_policy_deterministic(
         )
         return dec, snapshot, source_state_hash
 
-    # 4. Clarification check if essential source evidence is incomplete
+    # 4. Degraded / Reconstructed Evidence Safeguard: never authorize mutating action when authoritative fields missing
+    unknown_set = {str(u).lower() for u in (snapshot.get("unknown_fields") or [])}
+    intent_l = request.intent_category.strip().lower()
+    if (snapshot.get("facts_degraded") or snapshot.get("evidence_status") == "DEGRADED") and (
+        intent_l in {"damaged_item", "address_change", "refund"}
+        or bool(unknown_set & {"order_status", "sku", "inventory_available"})
+    ):
+        dec = PolicyDecisionOut(
+            decision_id=f"POL-{uuid.uuid4().hex[:10].upper()}",
+            tenant_id=tenant_id,
+            case_id=request.case_id,
+            ticket_id=request.ticket_id,
+            decision="DENY",
+            policy_pack=loaded_pack.policy_pack,
+            policy_version=loaded_pack.version,
+            rule_id="degraded-missing-authoritative-eligibility",
+            clause_ids=[rule.clause, "§0.0-degraded-eligibility"],
+            evaluated_conditions=[
+                EvaluatedCondition(
+                    expression="facts_degraded == false and authoritative_eligibility_fields_known",
+                    passed=False,
+                    detail=f"OMS/source degraded; authoritative eligibility fields unknown ({sorted(unknown_set)}).",
+                )
+            ],
+            evidence_refs=list(request.evidence_refs),
+            risk_tier="T2",
+            proposed_action=req_action or "deny_degraded_insufficient_authority",
+            parameters_hash=params_hash,
+            required_approval_roles=["supervisor", "tenant_admin"],
+            requires_dual_approval=False,
+            is_synthetic_policy=is_synthetic,
+            untrusted_llm_proposal_ignored=llm_ignored,
+            reasons=[
+                "Cannot authorize business mutation from reconstructed degraded facts while authoritative eligibility info is missing."
+            ],
+            evaluated_at=eval_now,
+            expires_at=expires_at,
+        )
+        return dec, snapshot, source_state_hash
+
+    # 5. Clarification check if essential source evidence is incomplete
     if request.facts.get("missing_required_fields") or (
         snapshot["evidence_status"] == "INCOMPLETE" and not request.facts.get("allow_incomplete_fallback")
     ):
@@ -341,6 +397,7 @@ def evaluate_policy_deterministic(
         # Compatibility aliases for legacy threshold variable names
         "item_value": snapshot["item_value_minor"] / 100.0,
         "amount": snapshot["amount_minor"] / 100.0,
+        "carrier_status": snapshot["shipment_status"],
         "facts_degraded": snapshot["evidence_status"] != "COMPLETE",
     }
 
@@ -491,6 +548,15 @@ def evaluate_and_persist_policy(
         tenant_id=principal.tenant_id,
         request=request,
     )
+    tenant_row = db.query(TenantRecord).filter(TenantRecord.tenant_id == principal.tenant_id).first()
+    dep_mode = tenant_row.deployment_mode if tenant_row is not None else "consequential_human"
+    if dep_mode in ("shadow", "read_only") and dec.decision == "ALLOW" and dec.risk_tier == "T1":
+        dec.decision = "APPROVAL_REQUIRED"
+        dec.risk_tier = "T2"
+        dec.required_approval_roles = ["supervisor", "tenant_admin"]
+        dec.reasons.append(
+            f"Tenant deployment_mode='{dep_mode}' restricts automated T1 mutations; requires human approval/pilot promotion."
+        )
     db.add(
         PolicyDecisionRecord(
             decision_id=dec.decision_id,

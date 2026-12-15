@@ -1,0 +1,31 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: quorum-db-migrate
+  namespace: quorum
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+spec:
+  backoffLimit: 2
+  template:
+    metadata:
+      labels:
+        app: quorum-migrate
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migrate
+          image: ghcr.io/vasanth-repos/quorum-api:1.0.0-rc1
+          command: ["alembic", "upgrade", "head"]
+          envFrom:
+            - secretRef:
+                name: quorum-runtime-secrets
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]

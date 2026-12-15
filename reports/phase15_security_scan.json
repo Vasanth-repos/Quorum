@@ -1,0 +1,25 @@
+{
+  "passed": true,
+  "secrets_findings": [],
+  "sast_findings": [],
+  "dependency_checks": {
+    "python_lockfile_present": true,
+    "node_lockfile_present": true,
+    "pip_audit_status": "skipped_not_installed",
+    "npm_audit_status": "skipped_offline"
+  },
+  "dast_staging_checks": {
+    "environment": "test",
+    "unauthenticated_status_codes": {
+      "/api/v1/ops/overview": 401,
+      "/api/v1/integrations/connectors": 401,
+      "/api/v1/approvals": 401,
+      "/api/v1/audit/security-events": 401,
+      "/api/v1/portal/cases": 401,
+      "/api/v1/chaos/toggle": 401
+    },
+    "unauth_all_locked": true,
+    "production_posture_fail_closed": true,
+    "all_passed": true
+  }
+}

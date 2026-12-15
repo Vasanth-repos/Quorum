@@ -70,8 +70,14 @@ export interface QuorumEventEnvelope {
 
 export * from './sandbox';
 export * from './intake';
+export * from './integrations';
 export * from './knowledge';
 export * from './policy';
 export * from './mcp';
+export * from './observability';
+export * from './ops';
 export * from './proof';
+export * from './portal';
+export * from './resilience';
+export * from './security';
 export * from './workflow';

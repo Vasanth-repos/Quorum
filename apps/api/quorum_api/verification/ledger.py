@@ -12,7 +12,11 @@ from sqlalchemy.orm import Session
 
 from quorum_api.config import settings
 from quorum_api.db import utcnow
-from quorum_api.ledger_db import AuditChainCheckpointRecord, AuditChainEntryRecord
+from quorum_api.ledger_db import (
+    AuditChainCheckpointRecord,
+    AuditChainEntryRecord,
+    ResolutionProofReceiptRecord,
+)
 from quorum_api.security.pii import redact_pii_dict
 
 GENESIS_HASH = "0" * 64
@@ -317,6 +321,51 @@ def verify_ledger_integrity(db: Session, *, tenant_id: str) -> dict[str, Any]:
                 "verified_at": utcnow(),
             }
         checked_chks += 1
+
+    receipts = (
+        db.query(ResolutionProofReceiptRecord)
+        .filter(ResolutionProofReceiptRecord.tenant_id == tenant_id)
+        .all()
+    )
+    for rcpt in receipts:
+        linked = by_seq.get(rcpt.audit_seq_id)
+        if (
+            linked is None
+            or linked.entry_hash != rcpt.audit_entry_hash
+            or linked.event_type != "PROOF_RECEIPT_ISSUED"
+        ):
+            return {
+                "valid": False,
+                "tenant_id": tenant_id,
+                "checked_entries": len(entries),
+                "checked_checkpoints": checked_chks,
+                "broken_at_seq_id": rcpt.audit_seq_id,
+                "reason": f"Resolution proof receipt {rcpt.receipt_id} linkage mismatch with audit chain",
+                "verified_at": utcnow(),
+            }
+        expected_receipt_fields = redact_pii_dict(
+            {
+                "receipt_id": rcpt.receipt_id,
+                "action_id": rcpt.action_id,
+                "proposed_action": rcpt.proposed_action,
+                "verification_outcome": rcpt.verification_outcome,
+                "policy_version": rcpt.policy_version,
+                "clause_ids": list(rcpt.clause_ids_json or []),
+                "state_diff": dict(rcpt.state_diff_json or {}),
+                "unresolved_dependencies": list(rcpt.unresolved_dependencies_json or []),
+            }
+        )
+        recorded = linked.payload_redacted_json or {}
+        if any(recorded.get(k) != v for k, v in expected_receipt_fields.items()):
+            return {
+                "valid": False,
+                "tenant_id": tenant_id,
+                "checked_entries": len(entries),
+                "checked_checkpoints": checked_chks,
+                "broken_at_seq_id": rcpt.audit_seq_id,
+                "reason": f"Resolution proof receipt {rcpt.receipt_id} payload modified vs audit ledger",
+                "verified_at": utcnow(),
+            }
 
     head_row = entries[-1] if entries else None
     return {

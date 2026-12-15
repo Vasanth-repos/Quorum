@@ -17,7 +17,15 @@ from sqlalchemy.orm import Session
 from quorum_api.config import settings
 from quorum_api.db import utcnow
 from quorum_api.intake_db import IntakeTicketRecord
+from quorum_api.integrations_service import get_active_connector
 from quorum_api.knowledge.search import hybrid_kb_search
+from quorum_api.resilience import (
+    CircuitOpenError,
+    TransientAdapterError,
+    emit_operational_alert,
+    get_chaos_switchboard,
+    retry_with_exponential_backoff,
+)
 from quorum_api.sandbox_db import (
     SandboxBillingInvoice,
     SandboxCarrierEvent,
@@ -98,6 +106,10 @@ def run_retrieval_agent(
     missing_evidence: list[str] = []
     conflicts: list[MaterialConflict] = []
     summary_notes: list[str] = []
+    facts_degraded = False
+    degraded_sources: list[str] = []
+    unknown_fields: list[str] = []
+    chaos = get_chaos_switchboard()
 
     effective_order_id = request.order_id
     effective_customer_id = principal.customer_id if principal.role == "customer" else request.customer_id
@@ -122,20 +134,105 @@ def run_retrieval_agent(
             effective_order_id = effective_order_id or tkt.order_id
             effective_customer_id = effective_customer_id or tkt.customer_id
 
-    # 1. OMS Order + Items
+    # 1. OMS Order + Items (sandbox or active external connector such as Shopify Admin API)
+    oms_rec, oms_inst, _oms_caps = get_active_connector(db, tenant_id=tenant_id, domain="oms")
     oms_order: SandboxOMSOrder | None = None
+    ext_oms_order: Any = None
+    oms_unavailable = False
     if effective_order_id:
-        oms_order = (
-            db.query(SandboxOMSOrder)
-            .filter(
-                SandboxOMSOrder.tenant_id == tenant_id,
-                SandboxOMSOrder.order_id == effective_order_id,
+
+        def _fetch_oms() -> Any:
+            if chaos.is_active("oms_http_503", tenant_id=tenant_id):
+                raise TransientAdapterError("OMS HTTP 503 Service Unavailable (chaos/adapter outage)")
+            if oms_rec is not None and oms_inst is not None and oms_rec.provider != "sandbox":
+                return oms_inst.get_order(tenant_id=tenant_id, order_id=effective_order_id)
+            return (
+                db.query(SandboxOMSOrder)
+                .filter(
+                    SandboxOMSOrder.tenant_id == tenant_id,
+                    SandboxOMSOrder.order_id == effective_order_id,
+                )
+                .first()
             )
-            .first()
-        )
-        if oms_order is None:
+
+        try:
+            fetched_oms, _retry_rep = retry_with_exponential_backoff(
+                _fetch_oms,
+                service="oms",
+                idempotent=True,
+                deadline_seconds=10.0,
+            )
+            if isinstance(fetched_oms, SandboxOMSOrder):
+                oms_order = fetched_oms
+            else:
+                ext_oms_order = fetched_oms
+        except (TransientAdapterError, CircuitOpenError, Exception) as exc:
+            if isinstance(exc, HTTPException):
+                raise
+            oms_unavailable = True
+            facts_degraded = True
+            degraded_sources.append("oms")
+            unknown_fields.extend(["order_status", "sku", "inventory_available", "shipping_address"])
+            missing_evidence.append(f"oms:unavailable_503:{effective_order_id}")
+            summary_notes.append(f"OMS unavailable ({exc}); attempting bounded degraded reconstruction.")
+            emit_operational_alert(
+                db,
+                tenant_id=tenant_id,
+                severity="HIGH",
+                component="oms_adapter",
+                alert_type="OMS_UNAVAILABLE_DEGRADED",
+                message=f"OMS unavailable during retrieval for order {effective_order_id}; degraded fallback triggered.",
+                metadata={
+                    "order_id": effective_order_id,
+                    "provider": getattr(_oms_caps, "provider", "sandbox"),
+                },
+            )
+            db.flush()
+
+        if not oms_unavailable and oms_order is None and ext_oms_order is None:
             missing_evidence.append(f"oms:order:{effective_order_id}")
-        else:
+        elif ext_oms_order is not None:
+            effective_customer_id = effective_customer_id or ext_oms_order.customer_id
+            fresh_s, stale = _freshness_info(now, ext_oms_order.updated_at)
+            days_since_delivery = None
+            if ext_oms_order.delivered_at:
+                days_since_delivery = max(0, (now - _as_utc(ext_oms_order.delivered_at)).days)  # type: ignore[operator]
+            facts.append(
+                FactRecord(
+                    source="oms",
+                    record_id=ext_oms_order.order_id,
+                    retrieved_at=now,
+                    provenance=f"external_{oms_rec.provider}" if oms_rec else "external_oms",
+                    freshness_seconds=fresh_s,
+                    is_stale=stale,
+                    source_updated_at=_as_utc(ext_oms_order.updated_at),
+                    data={
+                        "order_id": ext_oms_order.order_id,
+                        "customer_id": ext_oms_order.customer_id,
+                        "order_status": ext_oms_order.order_status,
+                        "total_minor": ext_oms_order.total_minor,
+                        "currency": ext_oms_order.currency,
+                        "delivered_at": ext_oms_order.delivered_at.isoformat()
+                        if ext_oms_order.delivered_at
+                        else None,
+                        "days_since_delivery": days_since_delivery,
+                        "shipping_address": (
+                            ext_oms_order.shipping_address if request.identity_verified else "[REDACTED]"
+                        ),
+                        "items": [
+                            {
+                                "sku": it.sku,
+                                "product_name": it.product_name,
+                                "quantity": it.quantity,
+                                "unit_price_minor": it.unit_price_minor,
+                            }
+                            for it in (ext_oms_order.items or [])
+                        ],
+                    },
+                    untrusted_data=True,
+                )
+            )
+        elif oms_order is not None:
             if (
                 principal.role == "customer"
                 and principal.customer_id
@@ -233,20 +330,50 @@ def run_retrieval_agent(
                 )
             )
 
-    # 3. Carrier Shipment & Events
+    # 3. Carrier Shipment & Events (guarded by bounded retries & circuit breaker)
     shipment: SandboxCarrierShipment | None = None
     if effective_order_id:
-        shipment = (
-            db.query(SandboxCarrierShipment)
-            .filter(
-                SandboxCarrierShipment.tenant_id == tenant_id,
-                SandboxCarrierShipment.order_id == effective_order_id,
+
+        def _fetch_carrier() -> SandboxCarrierShipment | None:
+            if chaos.is_active("carrier_timeout", tenant_id=tenant_id):
+                raise TransientAdapterError("Carrier API timeout (chaos/adapter timeout)")
+            return (
+                db.query(SandboxCarrierShipment)
+                .filter(
+                    SandboxCarrierShipment.tenant_id == tenant_id,
+                    SandboxCarrierShipment.order_id == effective_order_id,
+                )
+                .first()
             )
-            .first()
-        )
-        if shipment is None:
+
+        try:
+            shipment, _c_rep = retry_with_exponential_backoff(
+                _fetch_carrier,
+                service="carrier",
+                idempotent=True,
+                deadline_seconds=10.0,
+            )
+        except (TransientAdapterError, CircuitOpenError) as exc:
+            facts_degraded = True
+            degraded_sources.append("carrier")
+            unknown_fields.extend(["tracking_id", "shipment_status", "delivered_at"])
+            missing_evidence.append(f"carrier:timeout:{effective_order_id}")
+            summary_notes.append(f"Carrier timeout ({exc}); carrier telemetry unavailable.")
+            emit_operational_alert(
+                db,
+                tenant_id=tenant_id,
+                severity="HIGH",
+                component="carrier_adapter",
+                alert_type="CARRIER_TIMEOUT_DEGRADED",
+                message=f"Carrier timeout during retrieval for order {effective_order_id}.",
+                metadata={"order_id": effective_order_id},
+            )
+            db.flush()
+            shipment = None
+
+        if "carrier" not in degraded_sources and shipment is None:
             missing_evidence.append(f"carrier:shipment:{effective_order_id}")
-        else:
+        elif shipment is not None:
             events = (
                 db.query(SandboxCarrierEvent)
                 .filter(
@@ -411,7 +538,66 @@ def run_retrieval_agent(
             )
         )
 
-    # 7. Material Contradiction Detection (never silently reconcile!)
+    # 7. Degraded OMS Fact Reconstruction (strictly Billing + Carrier supported fields only!)
+    if oms_unavailable and effective_order_id and (billing_inv is not None or shipment is not None):
+        reconstructed_data: dict[str, Any] = {
+            "order_id": effective_order_id,
+            "facts_degraded": True,
+            "degraded_sources": list(degraded_sources),
+            "unknown_fields": sorted(set(unknown_fields)),
+        }
+        if billing_inv is not None:
+            effective_customer_id = effective_customer_id or billing_inv.customer_id
+            reconstructed_data.update(
+                {
+                    "customer_id": billing_inv.customer_id,
+                    "amount_minor": billing_inv.amount_minor,
+                    "currency": billing_inv.currency,
+                    "payment_status": billing_inv.payment_status,
+                }
+            )
+        if shipment is not None:
+            reconstructed_data.update(
+                {
+                    "tracking_id": shipment.tracking_id,
+                    "shipment_status": shipment.shipment_status,
+                    "delivered_at": shipment.delivered_at.isoformat() if shipment.delivered_at else None,
+                    "days_since_delivery": (
+                        max(0, (now - _as_utc(shipment.delivered_at)).days)  # type: ignore[operator]
+                        if shipment.delivered_at
+                        else None
+                    ),
+                }
+            )
+        facts.append(
+            FactRecord(
+                source="billing",
+                record_id=billing_inv.invoice_id
+                if billing_inv
+                else (shipment.tracking_id if shipment else effective_order_id),
+                retrieved_at=now,
+                provenance="reconstructed_from_billing_and_carrier_degraded",
+                freshness_seconds=0,
+                is_stale=True,
+                source_updated_at=None,
+                data=reconstructed_data,
+                untrusted_data=True,
+            )
+        )
+
+    # 8. Material Contradiction Detection (never silently reconcile!)
+    if chaos.is_active("conflicting_records", tenant_id=tenant_id, consume_hit=True) and effective_order_id:
+        conflicts.append(
+            MaterialConflict(
+                field="order_amount_minor",
+                source_a="oms",
+                value_a="5499000 INR",
+                source_b="billing",
+                value_b="149900 INR (chaos mismatch)",
+                authoritative_source=SOURCE_OF_TRUTH_MATRIX["invoice_amount_minor"],
+                reason="Injected contradiction between OMS order total and Billing invoice.",
+            )
+        )
     if oms_order is not None and billing_inv is not None:
         if oms_order.currency != billing_inv.currency or (
             abs(oms_order.total_minor - billing_inv.amount_minor)
@@ -480,6 +666,11 @@ def run_retrieval_agent(
         summary_notes.append(
             f"Detected {len(conflicts)} material contradiction(s); human escalation required."
         )
+    elif facts_degraded:
+        evidence_status = "DEGRADED"
+        summary_notes.append(
+            f"Degraded retrieval across {', '.join(degraded_sources)}; unknown fields={sorted(set(unknown_fields))}."
+        )
     elif missing_evidence:
         evidence_status = "INCOMPLETE"
         summary_notes.append(
@@ -492,6 +683,9 @@ def run_retrieval_agent(
         tenant_id=tenant_id,
         retrieved_at=now,
         evidence_status=evidence_status,
+        facts_degraded=facts_degraded,
+        degraded_sources=degraded_sources,
+        unknown_fields=sorted(set(unknown_fields)),
         identity_verified=request.identity_verified,
         pii_masked=pii_masked,
         facts=facts,

@@ -1,0 +1,47 @@
+{
+  "database_dialect": "sqlite_wal",
+  "llm_mode": "test_double",
+  "tiers": [
+    {
+      "concurrency": 10,
+      "requests": 10,
+      "errors": 0,
+      "error_rate": 0.0,
+      "wall_seconds": 8.699,
+      "throughput_rps": 1.15,
+      "p50_ms": 3803.68,
+      "p95_ms": 8627.42,
+      "peak_tracemalloc_mb": 5.5,
+      "error_samples": []
+    },
+    {
+      "concurrency": 50,
+      "requests": 50,
+      "errors": 0,
+      "error_rate": 0.0,
+      "wall_seconds": 24.962,
+      "throughput_rps": 2.0,
+      "p50_ms": 3892.14,
+      "p95_ms": 24503.89,
+      "peak_tracemalloc_mb": 4.65,
+      "error_samples": []
+    },
+    {
+      "concurrency": 100,
+      "requests": 100,
+      "errors": 0,
+      "error_rate": 0.0,
+      "wall_seconds": 50.124,
+      "throughput_rps": 2.0,
+      "p50_ms": 19627.02,
+      "p95_ms": 49407.12,
+      "peak_tracemalloc_mb": 9.06,
+      "error_samples": []
+    }
+  ],
+  "cache_stats": {
+    "hits": 52,
+    "misses": 32,
+    "entries": 27
+  }
+}

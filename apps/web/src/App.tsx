@@ -1,227 +1,380 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Activity, CheckCircle2, Play, RefreshCw, Server, XCircle } from 'lucide-react';
-import type { DependencyHealth, SystemInfoResponse, WorkerJobStatusResponse } from '@quorum/contracts';
-import { ApiClientError, foundationApi, type PolicyPackMeta } from './api/client';
+import { AlertCircle, RefreshCw, WifiOff } from 'lucide-react';
+import type {
+  PortalAccountOut,
+  PortalCaseCreateRequest,
+  PortalCaseDetail,
+  PortalCaseSummary,
+  PortalOrderOut,
+  PortalWebSocketEvent,
+  SessionPrincipalOut,
+} from '@quorum/contracts';
+import {
+  ApiClientError,
+  authApi,
+  getStoredAccessToken,
+  portalApi,
+  setStoredSession,
+} from './api/client';
+import { AccountSecurityView } from './components/AccountSecurityView';
+import { CaseDetailView } from './components/CaseDetailView';
+import { CustomerHomeView } from './components/CustomerHomeView';
+import { LoginView } from './components/LoginView';
+import { NewRequestView } from './components/NewRequestView';
+import { PortalHeader, type PortalTab } from './components/PortalHeader';
+import { TicketHistoryView } from './components/TicketHistoryView';
+import { CommandCentreShell } from './components/ops/CommandCentreShell';
+import { usePortalSocket } from './hooks/usePortalSocket';
 
-export default function App() {
-  const [info, setInfo] = useState<SystemInfoResponse | null>(null);
-  const [dependencies, setDependencies] = useState<DependencyHealth[]>([]);
-  const [policyMeta, setPolicyMeta] = useState<PolicyPackMeta | null>(null);
-  const [workerJob, setWorkerJob] = useState<WorkerJobStatusResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [runningJob, setRunningJob] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+function CustomerPortalShell({
+  token,
+  onSessionExpired,
+  onLogout,
+}: {
+  token: string;
+  onSessionExpired: () => void;
+  onLogout: () => Promise<void>;
+}) {
+  const [account, setAccount] = useState<PortalAccountOut | null>(null);
+  const [orders, setOrders] = useState<PortalOrderOut[]>([]);
+  const [cases, setCases] = useState<PortalCaseSummary[]>([]);
+  const [selectedCase, setSelectedCase] = useState<PortalCaseDetail | null>(null);
 
-  const loadFoundationState = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const [sysInfo, deps, policies] = await Promise.all([
-        foundationApi.getSystemInfo(),
-        foundationApi.getDependencies(),
-        foundationApi.getPolicyMeta(),
-      ]);
-      setInfo(sysInfo);
-      setDependencies(deps);
-      setPolicyMeta(policies);
-    } catch (err) {
-      if (err instanceof ApiClientError) {
-        setError(`${err.code}: ${err.message}`);
-      } else {
-        setError(err instanceof Error ? err.message : 'Unable to reach Quorum API');
+  const [activeTab, setActiveTab] = useState<PortalTab>('home');
+  const [preselectedOrderId, setPreselectedOrderId] = useState<string | undefined>(undefined);
+
+  const [portalLoading, setPortalLoading] = useState(false);
+  const [submittingCase, setSubmittingCase] = useState(false);
+  const [portalError, setPortalError] = useState<string | null>(null);
+  const [isOffline, setIsOffline] = useState<boolean>(
+    typeof navigator !== 'undefined' ? !navigator.onLine : false
+  );
+
+  const loadPortalData = useCallback(
+    async (activeWorkflowId?: string | null) => {
+      setPortalLoading(true);
+      setPortalError(null);
+      try {
+        const [acctRes, ordersRes, casesRes] = await Promise.all([
+          portalApi.getAccount(),
+          portalApi.listOrders(),
+          portalApi.listCases(),
+        ]);
+        setAccount(acctRes);
+        setOrders(ordersRes);
+        setCases(casesRes);
+        if (activeWorkflowId) {
+          const detail = await portalApi.getCase(activeWorkflowId);
+          setSelectedCase(detail);
+        }
+      } catch (err) {
+        if (err instanceof ApiClientError && err.status === 401) {
+          onSessionExpired();
+        } else {
+          setPortalError(
+            err instanceof ApiClientError ? err.message : 'Unable to synchronize customer portal state.'
+          );
+        }
+      } finally {
+        setPortalLoading(false);
       }
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    },
+    [onSessionExpired]
+  );
 
   useEffect(() => {
-    void loadFoundationState();
-  }, [loadFoundationState]);
+    void loadPortalData();
+  }, [loadPortalData]);
 
-  const handleRunWorkerTest = async () => {
-    setRunningJob(true);
-    setError(null);
+  useEffect(() => {
+    const goOnline = () => setIsOffline(false);
+    const goOffline = () => setIsOffline(true);
+    window.addEventListener('online', goOnline);
+    window.addEventListener('offline', goOffline);
+    return () => {
+      window.removeEventListener('online', goOnline);
+      window.removeEventListener('offline', goOffline);
+    };
+  }, []);
+
+  const handleSocketCaseUpdated = useCallback(
+    (evt: PortalWebSocketEvent) => {
+      const currentWfId = selectedCase?.workflow_id;
+      const shouldReloadDetail =
+        currentWfId && (evt.workflow_id === currentWfId || evt.case_id === selectedCase?.case_id);
+      void loadPortalData(shouldReloadDetail ? currentWfId : undefined);
+    },
+    [loadPortalData, selectedCase?.case_id, selectedCase?.workflow_id]
+  );
+
+  const handleReconcile = useCallback(() => {
+    void loadPortalData(selectedCase?.workflow_id);
+  }, [loadPortalData, selectedCase?.workflow_id]);
+
+  const { connectionState, reconnectNow } = usePortalSocket({
+    token,
+    onCaseUpdated: handleSocketCaseUpdated,
+    onReconcile: handleReconcile,
+  });
+
+  const handleStartNewRequest = (orderId?: string) => {
+    setPreselectedOrderId(orderId);
+    setPortalError(null);
+    setActiveTab('new');
+  };
+
+  const handleOpenCase = async (workflowId: string) => {
+    setPortalLoading(true);
+    setPortalError(null);
     try {
-      const job = await foundationApi.enqueueWorkerJob({
-        job_type: 'echo',
-        payload: { source: 'apps/web', check: 'phase01_worker_connectivity' },
-      });
-      setWorkerJob(job);
+      const detail = await portalApi.getCase(workflowId);
+      setSelectedCase(detail);
+      setActiveTab('case');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to enqueue worker test job');
+      setPortalError(err instanceof ApiClientError ? err.message : 'Unable to load case details.');
     } finally {
-      setRunningJob(false);
+      setPortalLoading(false);
     }
   };
 
-  const handleRefreshJob = async () => {
-    if (!workerJob) return;
+  const handleCreateCase = async (payload: PortalCaseCreateRequest) => {
+    setSubmittingCase(true);
+    setPortalError(null);
     try {
-      const updated = await foundationApi.getWorkerJob(workerJob.job_id);
-      setWorkerJob(updated);
+      const detail = await portalApi.createCase(payload);
+      setSelectedCase(detail);
+      setActiveTab('case');
+      await loadPortalData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to refresh job status');
+      setPortalError(err instanceof ApiClientError ? err.message : 'Failed to submit support case.');
+    } finally {
+      setSubmittingCase(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-8 w-8 items-center justify-center rounded-md bg-slate-900 text-sm font-bold text-white">
-              Q
-            </div>
-            <div>
-              <h1 className="text-base font-semibold tracking-tight text-slate-900">
-                Quorum Engineering Foundation
-              </h1>
-              <p className="text-xs text-slate-500">
-                Phase 01 Platform Diagnostics · API v1, Persistence, Storage &amp; Worker Connectivity
-              </p>
-            </div>
-          </div>
+    <div className="min-h-screen bg-quorum-canvas text-quorum-ink">
+      <a
+        href="#portal-main"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded focus:bg-quorum-navy focus:px-3 focus:py-2 focus:text-xs focus:font-semibold focus:text-white"
+      >
+        Skip to main content
+      </a>
 
-          <button
-            type="button"
-            onClick={() => void loadFoundationState()}
-            disabled={loading}
-            className="inline-flex items-center gap-2 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            Refresh Checks
-          </button>
-        </div>
-      </header>
+      <PortalHeader
+        account={account}
+        activeTab={activeTab}
+        onSelectTab={(tab) => {
+          setPortalError(null);
+          setActiveTab(tab);
+        }}
+        connectionState={connectionState}
+        onReconnect={reconnectNow}
+        onLogout={() => void onLogout()}
+      />
 
-      <main className="mx-auto max-w-6xl space-y-6 px-6 py-6">
-        {error && (
+      <main id="portal-main" className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
+        {(isOffline || connectionState === 'offline') && (
           <div
-            role="alert"
-            className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+            role="status"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
           >
-            {error}
+            <div className="flex items-center gap-2">
+              <WifiOff className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>You appear offline. Actions will pause until connectivity resumes.</span>
+            </div>
+            <button
+              type="button"
+              onClick={reconnectNow}
+              className="rounded border border-rose-300 bg-white px-3 py-1 text-xs font-semibold text-rose-800 hover:bg-rose-50"
+            >
+              Retry connection
+            </button>
           </div>
         )}
 
-        <section className="grid gap-4 md:grid-cols-3">
-          <div className="rounded-lg border border-slate-200 bg-white p-4">
-            <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-slate-500">
-              <Server className="h-3.5 w-3.5" /> API Service
-            </div>
-            <div className="mt-2 text-lg font-semibold text-slate-900">
-              {info ? `${info.service} v${info.version}` : 'Unavailable'}
-            </div>
-            <div className="mt-1 text-xs text-slate-500">
-              {info ? `Env: ${info.environment} · Python ${info.python_version}` : 'Waiting for /api/v1/system/info'}
-            </div>
-          </div>
-
-          <div className="rounded-lg border border-slate-200 bg-white p-4">
-            <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-slate-500">
-              <Activity className="h-3.5 w-3.5" /> Policy Pack Loaded
-            </div>
-            <div className="mt-2 text-lg font-semibold text-slate-900">
-              {policyMeta ? `${policyMeta.policy_pack} (${policyMeta.version})` : 'Not Loaded'}
-            </div>
-            <div className="mt-1 text-xs text-slate-500">
-              {policyMeta ? `${policyMeta.rule_count} deterministic rules validated` : 'YAML schema check'}
-            </div>
-          </div>
-
-          <div className="rounded-lg border border-slate-200 bg-white p-4">
-            <div className="text-xs font-medium uppercase tracking-wide text-slate-500">
-              Dependency Readiness
-            </div>
-            <div className="mt-2 text-lg font-semibold text-slate-900">
-              {dependencies.filter((d) => d.status === 'up').length} / {dependencies.length || 0} Up
-            </div>
-            <div className="mt-1 text-xs text-slate-500">
-              Live probe of DB, Redis, S3 &amp; Celery worker
-            </div>
-          </div>
-        </section>
-
-        <section className="rounded-lg border border-slate-200 bg-white p-5">
-          <h2 className="text-sm font-semibold text-slate-900">Real Dependency Probes</h2>
-          <p className="mt-0.5 text-xs text-slate-500">
-            Status reflects live infrastructure probes from <code className="font-mono">/api/v1/system/dependencies</code>.
-          </p>
-
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="border-b border-slate-200 text-xs uppercase text-slate-500">
-                  <th className="py-2 pr-4">Dependency</th>
-                  <th className="py-2 pr-4">Status</th>
-                  <th className="py-2 pr-4">Latency</th>
-                  <th className="py-2">Detail</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {dependencies.map((dep) => (
-                  <tr key={dep.name}>
-                    <td className="py-2.5 pr-4 font-mono text-xs font-medium text-slate-800">{dep.name}</td>
-                    <td className="py-2.5 pr-4">
-                      {dep.status === 'up' ? (
-                        <span className="inline-flex items-center gap-1 rounded bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">
-                          <CheckCircle2 className="h-3.5 w-3.5" /> up
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 rounded bg-rose-50 px-2 py-0.5 text-xs font-medium text-rose-700">
-                          <XCircle className="h-3.5 w-3.5" /> {dep.status}
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-2.5 pr-4 font-mono text-xs text-slate-600">
-                      {dep.latency_ms !== null && dep.latency_ms !== undefined ? `${dep.latency_ms} ms` : '—'}
-                    </td>
-                    <td className="py-2.5 font-mono text-xs text-slate-500">{dep.detail || '—'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-
-        <section className="rounded-lg border border-slate-200 bg-white p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-sm font-semibold text-slate-900">Background Worker Connectivity</h2>
-              <p className="mt-0.5 text-xs text-slate-500">
-                Enqueues a foundation test task via Celery (<code className="font-mono">/api/v1/system/worker-jobs</code>).
-              </p>
-            </div>
+        {portalError && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+          >
             <div className="flex items-center gap-2">
-              {workerJob && (
-                <button
-                  type="button"
-                  onClick={() => void handleRefreshJob()}
-                  className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                >
-                  Poll Status
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => void handleRunWorkerTest()}
-                disabled={runningJob}
-                className="inline-flex items-center gap-1.5 rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
-              >
-                <Play className="h-3.5 w-3.5" />
-                {runningJob ? 'Enqueueing…' : 'Enqueue Worker Test Job'}
-              </button>
+              <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{portalError}</span>
             </div>
+            <button
+              type="button"
+              onClick={() => void loadPortalData(selectedCase?.workflow_id)}
+              className="inline-flex items-center gap-1 rounded border border-rose-300 bg-white px-3 py-1 text-xs font-semibold text-rose-800 hover:bg-rose-50"
+            >
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Retry</span>
+            </button>
           </div>
+        )}
 
-          {workerJob && (
-            <pre className="mt-4 overflow-x-auto rounded-md border border-slate-200 bg-slate-50 p-3 font-mono text-xs text-slate-800">
-              {JSON.stringify(workerJob, null, 2)}
-            </pre>
-          )}
-        </section>
+        {portalLoading && !account ? (
+          <div className="rounded-xl border border-quorum-border bg-white p-10 text-center text-sm text-quorum-muted">
+            Loading your Quorum Customer Support Portal...
+          </div>
+        ) : !account ? (
+          <div className="rounded-xl border border-quorum-border bg-white p-8 text-center">
+            <p className="text-sm font-medium text-quorum-navy">Unable to load customer profile.</p>
+            <button
+              type="button"
+              onClick={() => void loadPortalData()}
+              className="mt-3 rounded-md bg-quorum-navy px-4 py-2 text-xs font-semibold text-white hover:bg-quorum-navyHover"
+            >
+              Retry loading portal
+            </button>
+          </div>
+        ) : activeTab === 'home' ? (
+          <CustomerHomeView
+            account={account}
+            orders={orders}
+            cases={cases}
+            onStartNewRequest={handleStartNewRequest}
+            onOpenCase={(wfId) => void handleOpenCase(wfId)}
+            onViewAllCases={() => setActiveTab('history')}
+            onOpenSecurity={() => setActiveTab('account')}
+          />
+        ) : activeTab === 'new' ? (
+          <NewRequestView
+            orders={orders}
+            initialOrderId={preselectedOrderId}
+            submitting={submittingCase}
+            error={portalError}
+            onCancel={() => setActiveTab('home')}
+            onSubmit={handleCreateCase}
+          />
+        ) : activeTab === 'history' ? (
+          <TicketHistoryView
+            cases={cases}
+            loading={portalLoading}
+            onRefresh={() => void loadPortalData()}
+            onOpenCase={(wfId) => void handleOpenCase(wfId)}
+            onStartNewRequest={() => handleStartNewRequest()}
+          />
+        ) : activeTab === 'account' ? (
+          <AccountSecurityView
+            account={account}
+            onOtpVerified={async () => {
+              await loadPortalData(selectedCase?.workflow_id);
+            }}
+          />
+        ) : selectedCase ? (
+          <CaseDetailView
+            detail={selectedCase}
+            account={account}
+            loading={portalLoading}
+            onBack={() => setActiveTab('history')}
+            onRefresh={() => loadPortalData(selectedCase.workflow_id)}
+            onUpdated={(next) => {
+              setSelectedCase(next);
+              void loadPortalData();
+            }}
+          />
+        ) : (
+          <TicketHistoryView
+            cases={cases}
+            loading={portalLoading}
+            onRefresh={() => void loadPortalData()}
+            onOpenCase={(wfId) => void handleOpenCase(wfId)}
+            onStartNewRequest={() => handleStartNewRequest()}
+          />
+        )}
       </main>
     </div>
   );
+}
+
+export default function App() {
+  const [token, setToken] = useState<string | null>(() => getStoredAccessToken());
+  const [principal, setPrincipal] = useState<SessionPrincipalOut | null>(null);
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+
+  const handleSessionExpired = useCallback(() => {
+    setStoredSession(null);
+    setToken(null);
+    setPrincipal(null);
+    setAuthError('Your session has expired. Please sign in again.');
+  }, []);
+
+  useEffect(() => {
+    if (!token) {
+      setPrincipal(null);
+      return;
+    }
+    let cancelled = false;
+    setAuthLoading(true);
+    authApi
+      .me()
+      .then((me) => {
+        if (!cancelled) setPrincipal(me);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          if (err instanceof ApiClientError && err.status === 401) {
+            handleSessionExpired();
+          } else {
+            setAuthError(err instanceof Error ? err.message : 'Unable to resolve session.');
+          }
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setAuthLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [handleSessionExpired, token]);
+
+  const handleLogin = async (username: string, password: string, tenantId: string) => {
+    setAuthLoading(true);
+    setAuthError(null);
+    try {
+      const res = await authApi.login(username, password, tenantId);
+      const me = await authApi.me();
+      setPrincipal(me);
+      setToken(res.access_token);
+    } catch (err) {
+      setAuthError(err instanceof ApiClientError ? err.message : 'Sign-in failed. Please verify your credentials.');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    const dyingToken = getStoredAccessToken();
+    setStoredSession(null);
+    setToken(null);
+    setPrincipal(null);
+    // Allow mounted views to abort pending requests & close WebSockets cleanly before revoking server session
+    await new Promise((resolve) => window.setTimeout(resolve, 60));
+    await authApi.logout(dyingToken).catch(() => undefined);
+  };
+
+  if (!token || !principal) {
+    if (token && authLoading) {
+      return (
+        <div className="flex min-h-screen items-center justify-center bg-quorum-canvas text-sm text-quorum-muted">
+          Verifying Quorum session...
+        </div>
+      );
+    }
+    return <LoginView onLogin={handleLogin} loading={authLoading} error={authError} />;
+  }
+
+  if (principal.role === 'customer') {
+    return (
+      <CustomerPortalShell
+        token={token}
+        onSessionExpired={handleSessionExpired}
+        onLogout={handleLogout}
+      />
+    );
+  }
+
+  return <CommandCentreShell token={token} principal={principal} onLogout={handleLogout} />;
 }

@@ -1,0 +1,42 @@
+services:
+  api:
+    environment:
+      QUORUM_ENV: production
+      QUORUM_OIDC_MODE: oidc
+      QUORUM_COOKIE_SECURE: "true"
+      QUORUM_CHAOS_SWITCHBOARD_ENABLED: "false"
+      QUORUM_SANDBOX_ENABLED: "false"
+      QUORUM_DATABASE_URL: ${QUORUM_DATABASE_URL:?Managed PostgreSQL URL required in production}
+      QUORUM_REDIS_URL: ${QUORUM_REDIS_URL:?Managed Redis URL required in production}
+      QUORUM_OIDC_JWKS_URL: ${QUORUM_OIDC_JWKS_URL:?OIDC JWKS URL required in production}
+      QUORUM_OTP_HMAC_SECRET: ${QUORUM_OTP_HMAC_SECRET:?Non-default secret required}
+      QUORUM_APPROVAL_HMAC_SECRET: ${QUORUM_APPROVAL_HMAC_SECRET:?Non-default secret required}
+      QUORUM_AUDIT_ANCHOR_HMAC_SECRET: ${QUORUM_AUDIT_ANCHOR_HMAC_SECRET:?Non-default secret required}
+      QUORUM_CONNECTOR_ENCRYPTION_KEY: ${QUORUM_CONNECTOR_ENCRYPTION_KEY:?Non-default Fernet key required}
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    restart: always
+
+  worker:
+    environment:
+      QUORUM_DATABASE_URL: ${QUORUM_DATABASE_URL:?Managed PostgreSQL URL required in production}
+      QUORUM_REDIS_URL: ${QUORUM_REDIS_URL:?Managed Redis URL required in production}
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    restart: always
+
+  web:
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx
+      - /var/run
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    restart: always

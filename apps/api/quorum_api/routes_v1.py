@@ -22,6 +22,7 @@ from quorum_api.dependencies import (
     check_redis_health,
     check_s3_health,
     check_worker_health,
+    run_dependency_probes,
 )
 from quorum_api.logging import correlation_id_var
 from quorum_api.security.rbac import Principal, require_any_permission
@@ -44,12 +45,14 @@ def system_info() -> SystemInfoResponse:
 
 @router.get("/system/dependencies", response_model=list[DependencyHealth])
 def system_dependencies() -> list[DependencyHealth]:
-    return [
-        check_database_health(),
-        check_redis_health(),
-        check_s3_health(),
-        check_worker_health(get_celery_client()),
-    ]
+    return run_dependency_probes(
+        [
+            check_database_health,
+            check_redis_health,
+            check_s3_health,
+            lambda: check_worker_health(get_celery_client()),
+        ]
+    )
 
 
 @router.get("/system/policies")

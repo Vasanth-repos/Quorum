@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import json
+import os
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Literal, Protocol, runtime_checkable
 
 import httpx
@@ -58,6 +61,21 @@ class LocalTestOTPDeliveryAdapter:
                 "ttl_seconds": str(ttl_seconds),
             }
         )
+        outbox_path = os.environ.get("QUORUM_DEV_OTP_OUTBOX_FILE", "").strip()
+        if outbox_path:
+            p = Path(outbox_path)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(
+                json.dumps(
+                    {
+                        "tenant_id": tenant_id,
+                        "customer_id": customer_id,
+                        "channel": channel,
+                        "otp_code": otp_code,
+                    }
+                ),
+                encoding="utf-8",
+            )
         return OTPDeliveryReceipt(
             provider="local_test",
             channel=channel,

@@ -202,6 +202,11 @@ class WorkflowRunOut(BaseModel):
     verification_results: VerificationResult | None = None
     verification_outcome: VerificationOutcomeStatus | None = None
     receipt_id: str | None = None
+    facts_degraded: bool = False
+    degraded_sources: list[str] = Field(default_factory=list)
+    unknown_fields: list[str] = Field(default_factory=list)
+    evidence_status: str | None = None
+    prompt_injection_detected: bool = False
     customer_reply: str | None = None
     pending_interrupt: dict[str, Any] | None = None
     replan_count: int

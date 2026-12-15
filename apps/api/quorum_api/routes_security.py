@@ -290,14 +290,27 @@ async def upload_attachment(
     principal: Principal = Depends(require_permission("attachments:upload")),
     db: Session = Depends(get_db),
 ) -> AttachmentUploadOut:
+    from quorum_api.intake_db import IntakeTicketRecord
+
     ticket = (
         db.query(SandboxTicket)
         .filter(SandboxTicket.tenant_id == principal.tenant_id, SandboxTicket.ticket_id == ticket_id)
         .first()
     )
-    if not ticket:
+    intake_ticket = (
+        None
+        if ticket is not None
+        else db.query(IntakeTicketRecord)
+        .filter(
+            IntakeTicketRecord.tenant_id == principal.tenant_id,
+            IntakeTicketRecord.ticket_id == ticket_id,
+        )
+        .first()
+    )
+    if not ticket and not intake_ticket:
         raise HTTPException(status_code=404, detail=f"Ticket '{ticket_id}' not found")
-    if principal.role == "customer" and ticket.customer_id != principal.customer_id:
+    owner_customer_id = ticket.customer_id if ticket is not None else intake_ticket.customer_id  # type: ignore[union-attr]
+    if principal.role == "customer" and owner_customer_id != principal.customer_id:
         record_security_event(
             db,
             tenant_id=principal.tenant_id,

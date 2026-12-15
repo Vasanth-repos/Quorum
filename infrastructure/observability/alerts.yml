@@ -1,0 +1,62 @@
+groups:
+  - name: quorum-production-alerts
+    rules:
+      - alert: QuorumHigh5xxErrorRate
+        expr: |
+          sum(rate(quorum_http_requests_total{status_class="5xx"}[5m]))
+          / clamp_min(sum(rate(quorum_http_requests_total[5m])), 1) > 0.05
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Quorum API 5xx error rate exceeds 5%"
+          description: "Check quorum-api structured logs by X-Correlation-ID and downstream health checks."
+
+      - alert: QuorumHighP95Latency
+        expr: |
+          histogram_quantile(0.95, sum(rate(quorum_http_request_duration_seconds_bucket[5m])) by (le)) > 2.5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Quorum API p95 latency exceeds 2.5s"
+
+      - alert: QuorumWorkerQueueBacklog
+        expr: quorum_worker_queue_depth > 100 or quorum_worker_oldest_job_age_seconds > 120
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Celery queue depth > 100 or oldest job waiting > 120s"
+
+      - alert: QuorumWorkerUnhealthy
+        expr: quorum_worker_health_up == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Quorum background worker unavailable"
+
+      - alert: QuorumCircuitBreakerOpen
+        expr: quorum_circuit_breaker_state == 2
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Circuit breaker OPEN for external adapter or model provider ({{ $labels.service }})"
+
+      - alert: QuorumVerificationFailureDetected
+        expr: increase(quorum_verification_failures_total[15m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Independent verification failure/mismatch recorded ({{ $labels.outcome }})"
+
+      - alert: QuorumDatabasePoolSaturation
+        expr: quorum_db_pool_size > 0 and (quorum_db_pool_checked_out / quorum_db_pool_size) > 0.85
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "SQLAlchemy connection pool utilization > 85%"

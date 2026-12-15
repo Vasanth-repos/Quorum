@@ -1,0 +1,46 @@
+name: Quorum Release & Staging Gate
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  release-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install locked Python runtime & dev deps
+        run: |
+          pip install -r apps/api/requirements.lock -r requirements-dev.txt
+          pip install --no-deps -e ./packages/contracts -e ./integrations -e ./policies -e ./apps/api -e ./apps/worker
+
+      - name: Lint, typecheck & static security scan
+        run: |
+          ruff check packages integrations policies apps/api apps/worker tests scripts
+          mypy
+          python scripts/security_scan.py
+
+      - name: Database migration verification (Alembic upgrade head & single-head check)
+        env:
+          QUORUM_DATABASE_URL: sqlite:///./ci_release_gate.db
+        run: |
+          cd apps/api
+          alembic upgrade head
+          cd ../..
+          python scripts/backup_restore.py backup --source sqlite:///apps/api/ci_release_gate.db --out-dir ./ci_backups
+          python -c "import glob, subprocess, sys; b = sorted(glob.glob('ci_backups/*.sqlite'))[-1]; subprocess.check_call([sys.executable, 'scripts/backup_restore.py', 'restore-verify', '--backup-file', b, '--target', 'ci_backups/restored.db'])"
+
+      - name: Execute blocking release gate verification
+        run: python scripts/release_gate.py
+
+      - name: Staging Compose validation
+        run: docker compose -f infrastructure/compose/docker-compose.yml -f infrastructure/compose/docker-compose.staging.yml config -q

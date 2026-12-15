@@ -118,6 +118,41 @@ class ApiSettings(BaseSettings):
     quorum_audit_anchor_hmac_secret: str = "dev-audit-anchor-hmac-secret-override-in-prod"
     quorum_audit_anchor_path: str = ""
 
+    # Phase 11: Reliability, Recovery & Isolated Chaos Switchboard (disabled in production)
+    quorum_retry_max_attempts: int = 3
+    quorum_retry_base_delay_ms: int = 10
+    quorum_retry_max_delay_ms: int = 80
+    quorum_cb_failure_threshold: int = 3
+    quorum_cb_recovery_timeout_seconds: int = 30
+    quorum_adapter_concurrency_limit: int = 32
+    quorum_chaos_switchboard_enabled: bool = False
+
+    # Phase 14: Enterprise Integration Framework (Encrypted Vault, Webhooks & Timeouts)
+    quorum_connector_encryption_key: str = "dev-connector-encryption-key-override-in-prod"
+    quorum_webhook_replay_window_seconds: int = 300
+    quorum_connector_http_timeout_seconds: float = 10.0
+
+    # Phase 16: Production Observability, Langfuse, Prometheus & Performance Tuning
+    quorum_metrics_enabled: bool = True
+    quorum_langfuse_enabled: bool = False
+    quorum_langfuse_host: str = "https://cloud.langfuse.com"
+    quorum_langfuse_public_key: str = ""
+    quorum_langfuse_secret_key: str = ""
+    quorum_langfuse_sample_rate: float = 1.0
+    quorum_langfuse_flush_batch_size: int = 20
+    quorum_telemetry_retention_days: int = 30
+    quorum_tenant_daily_token_budget: int = 500_000
+    quorum_tenant_daily_cost_budget_usd: float = 25.0
+    quorum_budget_alert_ratio: float = 0.85
+    quorum_db_pool_size: int = 20
+    quorum_db_max_overflow: int = 40
+    quorum_db_pool_timeout_seconds: int = 30
+    quorum_db_pool_recycle_seconds: int = 1800
+    quorum_max_concurrent_requests: int = 200
+    quorum_kb_cache_ttl_seconds: int = 60
+    quorum_kb_cache_maxsize: int = 256
+    quorum_shutdown_drain_seconds: float = 5.0
+
     def validate_production_posture(self) -> None:
         if self.quorum_env.lower().strip() == "production":
             if self.quorum_oidc_mode.lower().strip() != "oidc":
@@ -133,6 +168,12 @@ class ApiSettings(BaseSettings):
             if self.quorum_audit_anchor_hmac_secret == "dev-audit-anchor-hmac-secret-override-in-prod":
                 raise RuntimeError(
                     "Production environment requires a non-default QUORUM_AUDIT_ANCHOR_HMAC_SECRET"
+                )
+            if self.quorum_chaos_switchboard_enabled:
+                raise RuntimeError("Chaos fault injection must remain disabled in production")
+            if self.quorum_connector_encryption_key == "dev-connector-encryption-key-override-in-prod":
+                raise RuntimeError(
+                    "Production environment requires a non-default QUORUM_CONNECTOR_ENCRYPTION_KEY"
                 )
             if "*" in self.cors_origins_list():
                 raise RuntimeError("Wildcard CORS origins are forbidden in production")

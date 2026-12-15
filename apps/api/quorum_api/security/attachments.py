@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import re
 import uuid
 from typing import Literal
 
+from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import HTTPException, status
 from quorum_contracts import AttachmentUploadOut
 from quorum_integrations import (
@@ -126,7 +128,20 @@ def validate_and_store_attachment(
     )
 
     storage = s3_client or _default_s3_client()
-    storage.put_bytes(s3_key, data, content_type=normalized_mime)
+    try:
+        storage.put_bytes(s3_key, data, content_type=normalized_mime)
+    except (BotoCoreError, ClientError, OSError) as exc:
+        if settings.quorum_env.lower().strip() == "production":
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Attachment object storage is currently unavailable.",
+            ) from exc
+        logging.getLogger(__name__).warning(
+            "S3 storage unavailable in %s mode (%s); persisting metadata fallback key.",
+            settings.quorum_env,
+            exc,
+        )
+        s3_key = f"local-fallback/{s3_key}"
 
     now = utcnow()
     rec = CaseAttachmentRecord(

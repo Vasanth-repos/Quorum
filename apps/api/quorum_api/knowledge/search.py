@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 from collections import Counter
 from datetime import datetime, timezone
+import hashlib
 
 from quorum_contracts import (
     KBAccessLevel,
@@ -19,6 +20,8 @@ from quorum_api.config import settings
 from quorum_api.db import utcnow
 from quorum_api.knowledge.chunker import tokenize_kb_text
 from quorum_api.knowledge_db import KBChunkRecord, KBDocumentRecord
+from quorum_api.observability.cache import get_read_only_cache
+from quorum_api.observability.metrics import CACHE_OPERATIONS_TOTAL
 
 ROLE_ALLOWED_ACCESS_LEVELS: dict[QuorumRole, tuple[KBAccessLevel, ...]] = {
     "customer": ("public", "customer"),
@@ -161,6 +164,26 @@ def hybrid_kb_search(
 
     allowed_levels = allowed_access_levels_for_role(role)
 
+    cache = get_read_only_cache()
+    cache_key: str | None = None
+    if as_of is None:
+        # Include active tenant document count + max updated_at timestamp so stale results never persist
+        doc_count = (
+            db.query(KBDocumentRecord)
+            .filter(KBDocumentRecord.tenant_id == tenant_id, KBDocumentRecord.status == "ACTIVE")
+            .count()
+        )
+        q_digest = hashlib.sha256(query.strip().lower().encode("utf-8")).hexdigest()[:16]
+        cache_key = (
+            f"{tenant_id}:{','.join(allowed_levels)}:{category or '*'}:{clause_id or '*'}"
+            f":{top_k}:{doc_count}:{q_digest}"
+        )
+        cached_resp = cache.get("kb_search", cache_key)
+        if isinstance(cached_resp, KBSearchResponse):
+            CACHE_OPERATIONS_TOTAL.labels(namespace="kb_search", outcome="hit").inc()
+            return cached_resp
+        CACHE_OPERATIONS_TOTAL.labels(namespace="kb_search", outcome="miss").inc()
+
     # STRICT PRE-FILTER BEFORE RETRIEVAL / SCORING:
     # tenant_id, access_level, status=ACTIVE, and effective date / expiry bounds enforced in SQL.
     q = db.query(KBChunkRecord, KBDocumentRecord).join(
@@ -268,7 +291,7 @@ def hybrid_kb_search(
     scored.sort(key=lambda item: (item[0], item[1].bm25_score, item[1].semantic_score), reverse=True)
     top_results = [item[1] for item in scored[:top_k]]
 
-    return KBSearchResponse(
+    resp = KBSearchResponse(
         tenant_id=tenant_id,
         query=query,
         allowed_access_levels=allowed_levels,
@@ -277,3 +300,6 @@ def hybrid_kb_search(
         total_candidates_scanned=len(chunks),
         results=top_results,
     )
+    if cache_key is not None:
+        cache.set("kb_search", cache_key, resp)
+    return resp

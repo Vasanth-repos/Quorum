@@ -1,0 +1,98 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: quorum-api
+  namespace: quorum
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: quorum-api
+  template:
+    metadata:
+      labels:
+        app: quorum-api
+    spec:
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: api
+          image: ghcr.io/vasanth-repos/quorum-api:1.0.0-rc1
+          ports:
+            - containerPort: 8000
+          env:
+            - name: QUORUM_ENV
+              value: "production"
+            - name: QUORUM_OIDC_MODE
+              value: "oidc"
+            - name: QUORUM_COOKIE_SECURE
+              value: "true"
+            - name: QUORUM_CHAOS_SWITCHBOARD_ENABLED
+              value: "false"
+            - name: QUORUM_SANDBOX_ENABLED
+              value: "false"
+          envFrom:
+            - secretRef:
+                name: quorum-runtime-secrets
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: 8000
+            initialDelaySeconds: 15
+            periodSeconds: 15
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "512Mi"
+            limits:
+              cpu: "2000m"
+              memory: "2Gi"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: quorum-api
+  namespace: quorum
+spec:
+  selector:
+    app: quorum-api
+  ports:
+    - name: http
+      port: 8000
+      targetPort: 8000
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: quorum-api-hpa
+  namespace: quorum
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: quorum-api
+  minReplicas: 2
+  maxReplicas: 8
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70

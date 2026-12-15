@@ -112,3 +112,31 @@ def execute_test_job(
         return result
     finally:
         worker_correlation_id_var.reset(token)
+
+
+from celery.signals import task_postrun, task_prerun, worker_shutting_down  # noqa: E402
+
+_signal_corr_tokens: dict[str, Any] = {}
+
+
+@task_prerun.connect
+def _bind_worker_correlation(task_id: str | None = None, task: Any = None, **kwargs: Any) -> None:
+    req = getattr(task, "request", None)
+    headers = getattr(req, "headers", None) or {}
+    corr = headers.get("correlation_id") or (kwargs.get("kwargs") or {}).get("correlation_id") or "-"
+    if task_id:
+        _signal_corr_tokens[task_id] = worker_correlation_id_var.set(str(corr))
+
+
+@task_postrun.connect
+def _clear_worker_correlation(task_id: str | None = None, **_kwargs: Any) -> None:
+    if task_id and task_id in _signal_corr_tokens:
+        worker_correlation_id_var.reset(_signal_corr_tokens.pop(task_id))
+
+
+@worker_shutting_down.connect
+def _handle_worker_shutdown(**_kwargs: Any) -> None:
+    logger.info(
+        "worker_graceful_shutdown_started",
+        extra={"extra_fields": {"service": worker_settings.quorum_service_name}},
+    )

@@ -69,6 +69,11 @@ export interface WorkflowRunOut {
   retry_count: number;
   receipt_id?: string | null;
   verification_outcome?: string | null;
+  facts_degraded?: boolean;
+  degraded_sources?: string[];
+  unknown_fields?: string[];
+  evidence_status?: string | null;
+  prompt_injection_detected?: boolean;
   tokens_used: number;
   token_budget: number;
   tool_calls_used: number;

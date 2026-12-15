@@ -24,6 +24,7 @@ from quorum_api.knowledge.search import (
     sync_pgvector_chunks,
 )
 from quorum_api.knowledge_db import KBChunkRecord, KBDocumentRecord
+from quorum_api.observability.cache import get_read_only_cache
 from quorum_api.security.audit import record_security_event
 
 
@@ -222,6 +223,7 @@ def ingest_kb_document(
     )
     db.commit()
     db.refresh(doc)
+    get_read_only_cache().invalidate_prefix(f"kb_search:{tenant_id}:")
     return _to_doc_out(doc)
 
 
@@ -306,6 +308,7 @@ def reindex_kb_document(
     )
     db.commit()
     db.refresh(doc)
+    get_read_only_cache().invalidate_prefix(f"kb_search:{tenant_id}:")
     return _to_doc_out(doc)
 
 
@@ -350,6 +353,7 @@ def delete_kb_document(
     )
     db.commit()
     db.refresh(doc)
+    get_read_only_cache().invalidate_prefix(f"kb_search:{tenant_id}:")
     return _to_doc_out(doc)
 
 

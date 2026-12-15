@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import urlparse
 
 import redis
 from celery import Celery
@@ -27,8 +30,8 @@ def check_redis_health() -> DependencyHealth:
     try:
         client = redis.Redis.from_url(
             settings.quorum_redis_url,
-            socket_connect_timeout=2,
-            socket_timeout=2,
+            socket_connect_timeout=0.6,
+            socket_timeout=0.6,
             decode_responses=True,
         )
         client.ping()
@@ -63,7 +66,17 @@ def check_worker_health(celery_app: Celery) -> DependencyHealth:
     if settings.quorum_celery_always_eager:
         return DependencyHealth(name="worker", status="up", latency_ms=0.0, detail="eager_mode")
     try:
-        replies = celery_app.control.inspect(timeout=1.5).ping()
+        broker_url = str(getattr(celery_app.conf, "broker_url", "") or settings.effective_celery_broker_url)
+        if broker_url.startswith("redis://") or broker_url.startswith("rediss://"):
+            parsed = urlparse(broker_url)
+            if parsed.hostname:
+                probe = redis.Redis.from_url(
+                    broker_url,
+                    socket_connect_timeout=0.5,
+                    socket_timeout=0.5,
+                )
+                probe.ping()
+        replies = celery_app.control.inspect(timeout=1.0).ping()
         latency = round((time.perf_counter() - started) * 1000, 2)
         if replies:
             return DependencyHealth(
@@ -81,3 +94,10 @@ def check_worker_health(celery_app: Celery) -> DependencyHealth:
     except Exception as exc:
         latency = round((time.perf_counter() - started) * 1000, 2)
         return DependencyHealth(name="worker", status="down", latency_ms=latency, detail=str(exc))
+
+
+def run_dependency_probes(probes: Sequence[Callable[[], DependencyHealth]]) -> list[DependencyHealth]:
+    """Execute dependency health probes concurrently while preserving order and monkeypatch callables."""
+    with ThreadPoolExecutor(max_workers=max(1, len(probes))) as pool:
+        futures = [pool.submit(fn) for fn in probes]
+        return [fut.result() for fut in futures]

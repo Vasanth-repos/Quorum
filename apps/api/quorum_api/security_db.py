@@ -26,9 +26,19 @@ class TenantRecord(Base):
     tenant_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     name: Mapped[str] = mapped_column(String(160), nullable=False)
     status: Mapped[str] = mapped_column(String(24), default="ACTIVE", nullable=False)
+    deployment_mode: Mapped[str] = mapped_column(String(32), default="consequential_human", nullable=False)
+    onboarding_completed: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    data_retention_days: Mapped[int] = mapped_column(Integer, default=30, nullable=False)
+    pilot_reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
-    __table_args__ = (CheckConstraint("status in ('ACTIVE', 'SUSPENDED')", name="ck_tenants_status"),)
+    __table_args__ = (
+        CheckConstraint("status in ('ACTIVE', 'SUSPENDED')", name="ck_tenants_status"),
+        CheckConstraint(
+            "deployment_mode in ('shadow', 'read_only', 'low_risk', 'consequential_human')",
+            name="ck_tenants_deployment_mode",
+        ),
+    )
 
 
 class UserAccountRecord(Base):

@@ -31,7 +31,9 @@ from quorum_api.orchestrator import (
     get_model_availability,
     run_graph_invoke,
 )
+from quorum_api.ops_ws import get_ops_ws_manager
 from quorum_api.orchestrator_db import WorkflowRunRecord
+from quorum_api.portal_ws import get_portal_ws_manager
 from quorum_api.security.audit import record_security_event
 from quorum_api.security.pii import redact_pii_text
 from quorum_api.security.rbac import Principal, require_permission
@@ -116,6 +118,11 @@ def _sync_record_from_graph(
         "verification_results": values.get("verification_results"),
         "verification_outcome": values.get("verification_outcome"),
         "receipt_id": values.get("receipt_id"),
+        "facts_degraded": bool((values.get("facts") or {}).get("facts_degraded")),
+        "degraded_sources": list((values.get("facts") or {}).get("degraded_sources") or []),
+        "unknown_fields": list((values.get("facts") or {}).get("unknown_fields") or []),
+        "evidence_status": (values.get("facts") or {}).get("evidence_status"),
+        "prompt_injection_detected": bool(values.get("prompt_injection_detected")),
         "pending_interrupt": pending_interrupt,
         "state_history": list(values.get("state_history", [])),
         "escalation_reason": values.get("escalation_reason"),
@@ -156,6 +163,11 @@ def _to_workflow_out(rec: WorkflowRunRecord) -> WorkflowRunOut:
         verification_results=ver_obj,
         verification_outcome=snap.get("verification_outcome"),
         receipt_id=snap.get("receipt_id"),
+        facts_degraded=bool(snap.get("facts_degraded")),
+        degraded_sources=list(snap.get("degraded_sources") or []),
+        unknown_fields=list(snap.get("unknown_fields") or []),
+        evidence_status=snap.get("evidence_status"),
+        prompt_injection_detected=bool(snap.get("prompt_injection_detected")),
         customer_reply=rec.customer_reply,
         pending_interrupt=snap.get("pending_interrupt"),
         replan_count=rec.replan_count,
@@ -281,6 +293,7 @@ def start_workflow_case(
     )
     db.commit()
     db.refresh(rec)
+    _notify_portal_ws_for_workflow(db, rec, detail="Workflow initialized.")
     return _to_workflow_out(rec)
 
 
@@ -359,7 +372,46 @@ def resume_workflow_case(
     )
     db.commit()
     db.refresh(rec)
+    _notify_portal_ws_for_workflow(db, rec, detail="Case updated.")
     return _to_workflow_out(rec)
+
+
+def _notify_portal_ws_for_workflow(db: Session, rec: WorkflowRunRecord, *, detail: str) -> None:
+    snap = dict(rec.state_snapshot_json or {})
+    cid = snap.get("customer_id")
+    if not cid and rec.order_id:
+        from quorum_api.sandbox_db import SandboxOMSOrder
+
+        ord_row = (
+            db.query(SandboxOMSOrder)
+            .filter(
+                SandboxOMSOrder.tenant_id == rec.tenant_id,
+                SandboxOMSOrder.order_id == rec.order_id,
+            )
+            .first()
+        )
+        if ord_row is not None:
+            cid = ord_row.customer_id
+    if cid:
+        get_portal_ws_manager().publish_case_update_sync(
+            tenant_id=rec.tenant_id,
+            customer_id=str(cid),
+            workflow_id=rec.workflow_id,
+            case_id=rec.case_id,
+            ticket_id=snap.get("ticket_id"),
+            status=rec.status,
+            outcome_type=rec.outcome_type,
+            detail=detail,
+        )
+    get_ops_ws_manager().publish_ops_event_sync(
+        tenant_id=rec.tenant_id,
+        event_name="WORKFLOW_UPDATED",
+        workflow_id=rec.workflow_id,
+        case_id=rec.case_id,
+        ticket_id=snap.get("ticket_id"),
+        status=rec.status,
+        detail=detail,
+    )
 
 
 @router.post(
@@ -458,6 +510,7 @@ def followup_workflow_case(
     rec.updated_at = utcnow()
     db.commit()
     db.refresh(rec)
+    _notify_portal_ws_for_workflow(db, rec, detail="Follow-up update recorded.")
     return _to_workflow_out(rec)
 
 
@@ -515,6 +568,7 @@ def cancel_workflow_case(
     )
     db.commit()
     db.refresh(rec)
+    _notify_portal_ws_for_workflow(db, rec, detail="Workflow initialized.")
     return _to_workflow_out(rec)
 
 

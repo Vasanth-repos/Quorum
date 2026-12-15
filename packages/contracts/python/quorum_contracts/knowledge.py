@@ -15,7 +15,7 @@ KBDocumentCategory = Literal[
     "operational_procedure",
 ]
 KBDocumentStatus = Literal["ACTIVE", "SUPERSEDED", "EXPIRED", "DELETED"]
-EvidenceStatus = Literal["COMPLETE", "INCOMPLETE", "CONFLICTING"]
+EvidenceStatus = Literal["COMPLETE", "DEGRADED", "INCOMPLETE", "CONFLICTING"]
 FactSource = Literal["crm", "oms", "billing", "carrier", "ticketing", "knowledge_base"]
 
 
@@ -122,6 +122,9 @@ class RetrievalAgentOutput(BaseModel):
     tenant_id: str
     retrieved_at: datetime
     evidence_status: EvidenceStatus
+    facts_degraded: bool = False
+    degraded_sources: list[str] = Field(default_factory=list)
+    unknown_fields: list[str] = Field(default_factory=list)
     identity_verified: bool
     pii_masked: bool
     facts: list[FactRecord] = Field(default_factory=list)

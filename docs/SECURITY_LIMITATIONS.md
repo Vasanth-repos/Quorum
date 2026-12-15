@@ -1,0 +1,10 @@
+# Security Limitations & Trust Boundaries — Quorum
+
+**Version:** `1.0.0-rc1`
+
+1. **Audit Chain Immutability Assumption**: Quorum's `audit_chain` uses canonical SHA-256 hash chaining (`prev_hash -> entry_hash`) paired with HMAC-SHA256 external checkpoint anchors (`audit_checkpoints`). An attacker holding superuser SQL write credentials AND access to the checkpoint store/HMAC key could rewrite historical rows and recompute hashes. In production, ship checkpoint manifests/hashes off-host (WORM S3 Object Lock or independent SIEM).
+2. **External Payment Settlement Boundary**: Quorum only stages `DRAFT` refund entries and verifies status read-only. Actual funds transfer requires an authorized human-operated external payment workflow; Quorum has zero disbursement tools.
+3. **Synthetic Starter Policies**: `policies/quorum_synthetic_v1.yaml` thresholds (`INR 2,000` T1 limit, `INR 10,000` dual-approver threshold, 7-day damage window) are illustrative synthetic defaults. Enterprise tenants must replace them via governed YAML configuration before onboarding real customers.
+4. **LLM Prompt-Injection Defense Depth**: Customer inputs and KB documents remain untrusted data; Presidio masks PII/OTPs before LLM & trace calls, and `PolicyEngine` + `MCPToolGateway` enforce deterministic allow-lists and human tokens so prompt injection cannot authorize writes. However, live remote Gemini inference behavior & latency remain unverified locally (`test_double` used offline).
+5. **Local Dev Security Controls**: Local development (`QUORUM_ENV=development`) allows `local_dev` RS256 token issuance, in-process OTP delivery logs, and `ChaosSwitchboard`. All three are rejected cleanly or disabled when `QUORUM_ENV=production`.
+6. **Dependency Vulnerability Scanning Offline**: Lockfiles (`apps/api/requirements.lock`, `apps/web/package-lock.json`) are enforced, and static AST/secret/DAST probes run in CI (`scripts/security_scan.py`), while live `pip-audit` and `npm audit` advisory queries require online registry access in CI/staging.

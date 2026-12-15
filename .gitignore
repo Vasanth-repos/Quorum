@@ -17,3 +17,6 @@ apps/web/dist/
 htmlcov/
 .coverage
 logs/
+apps/web/e2e/.tmp/
+apps/web/test-results/
+apps/web/playwright-report/

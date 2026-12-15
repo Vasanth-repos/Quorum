@@ -122,14 +122,17 @@ _INTENT_KEYWORDS: dict[IntentCategory, list[tuple[re.Pattern[str], float, str]]]
     "account_access": [
         (
             re.compile(
-                r"\b(locked\s*out|can(?:'|no)?t\s+log\s*in|password\s*reset|reset\s*(?:my\s*)?password|mfa|2fa|account\s*locked|update\s*(?:email|phone|account))\b",
+                r"\b(locked\s*out|can(?:'|no)?t\s+log\s*in|password\s*reset|reset\s*(?:my\s*)?password|mfa|2fa|account\s*locked|locked\s*(?:portal|account|login)|login\s*recovery|account\s*(?:login|recovery)|recovery\s*email|security\s*contact|unlock(?:ed)?\s*(?:my\s*)?(?:account|login|security\s*contact)|update\s+(?:my\s+)?(?:primary\s+|account\s+)?(?:recovery\s+)?(?:email|phone|account))\b",
                 re.I,
             ),
             0.62,
             "account_access_keyword",
         ),
         (
-            re.compile(r"\b(verification\s*code|otp\s+not\s+received|sign[-\s]?in\s+error)\b", re.I),
+            re.compile(
+                r"\b(verification\s*code|otp\s+not\s+received|sign[-\s]?in\s+error|without\s+otp\s+verification)\b",
+                re.I,
+            ),
             0.32,
             "auth_trouble_keyword",
         ),

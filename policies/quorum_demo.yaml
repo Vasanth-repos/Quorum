@@ -16,6 +16,7 @@ rules:
     title: "Damaged or Wrong Item Replacement"
     clause: "§4.2"
     applies_to: damaged_or_wrong_item
+    reversible: true
     eligible_when:
       - "identity_verified == true"
       - "days_since_delivery <= 7"
@@ -30,6 +31,7 @@ rules:
     title: "Customer Refund Draft Staging"
     clause: "§5.1"
     applies_to: refund_request
+    reversible: false
     eligible_when:
       - "identity_verified == true"
       - "order_status in ['delivered', 'returned', 'cancelled']"
@@ -43,6 +45,7 @@ rules:
     title: "Pre-Dispatch Shipping Address Update"
     clause: "§3.1"
     applies_to: profile_or_address_update
+    reversible: true
     eligible_when:
       - "identity_verified == true"
       - "order_status in ['placed', 'packed']"
@@ -55,6 +58,7 @@ rules:
     title: "Account Ownership & Security Transfer"
     clause: "§6.4"
     applies_to: account_access
+    reversible: false
     eligible_when:
       - "identity_verified == true"
     tier:
@@ -66,6 +70,7 @@ rules:
     title: "Order Tracking & Lost Parcel Carrier Claim"
     clause: "§2.3"
     applies_to: order_tracking
+    reversible: true
     eligible_when:
       - "identity_verified == true"
     tier:
@@ -81,6 +86,7 @@ rules:
     title: "Technical Troubleshooting & Hardware Fault Escalation"
     clause: "§7.2"
     applies_to: technical_troubleshooting
+    reversible: true
     eligible_when:
       - "identity_verified == true"
     tier:
