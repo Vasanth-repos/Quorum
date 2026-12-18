@@ -2,19 +2,99 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  color-scheme: light;
+  --q-brand: 15 35 66;
+  --q-navy: 15 35 66;
+  --q-navy-hover: 23 50 92;
+  --q-navy-soft: 238 242 248;
+  --q-blue: 37 99 235;
+  --q-blue-hover: 29 78 216;
+  --q-blue-soft: 239 246 255;
+  --q-gold: 217 119 6;
+  --q-gold-soft: 255 251 235;
+  --q-gold-border: 252 211 77;
+  --q-canvas: 246 248 251;
+  --q-surface: 255 255 255;
+  --q-elevated: 241 245 249;
+  --q-border: 226 232 240;
+  --q-ink: 15 23 42;
+  --q-muted: 71 85 105;
+  --q-auth-navy: #14202e;
+  --q-auth-gold: #e3b94e;
+  --q-auth-bg: #f2f4f8;
+  --q-auth-border: #c5ccd8;
+  --q-auth-muted: #4a5568;
+  --q-auth-font: 'Montserrat', Arial, sans-serif;
+}
+
+.dark {
+  color-scheme: dark;
+  --q-brand: 24 26 32;
+  --q-navy: 244 244 246;
+  --q-navy-hover: 212 214 220;
+  --q-navy-soft: 34 37 44;
+  --q-blue: 227 185 78;
+  --q-blue-hover: 240 202 102;
+  --q-blue-soft: 42 35 18;
+  --q-gold: 227 185 78;
+  --q-gold-soft: 42 35 18;
+  --q-gold-border: 138 106 32;
+  --q-canvas: 11 12 14;
+  --q-surface: 19 21 24;
+  --q-elevated: 28 30 36;
+  --q-border: 44 47 56;
+  --q-ink: 244 244 246;
+  --q-muted: 161 165 175;
+}
+
 @layer base {
   html {
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    color: #0f172a;
-    background-color: #f7f8fb;
+    font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    color: rgb(var(--q-ink));
+    background-color: rgb(var(--q-canvas));
+  }
+
+  body {
+    color: rgb(var(--q-ink));
+    background-color: rgb(var(--q-canvas));
+    transition: background-color 150ms ease, color 150ms ease;
+  }
+
+  input,
+  select,
+  textarea {
+    color: rgb(var(--q-ink));
+    background-color: rgb(var(--q-surface));
   }
 
   *:focus-visible {
-    outline: 2px solid #0f2342;
+    outline: 2px solid rgb(var(--q-blue));
     outline-offset: 2px;
   }
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Dark-mode React Flow controls & minimap readability */
+.dark .react-flow__controls-button {
+  background-color: rgb(var(--q-surface));
+  border-bottom-color: rgb(var(--q-border));
+  color: rgb(var(--q-ink));
+  fill: rgb(var(--q-ink));
+}
+
+.dark .react-flow__controls-button:hover {
+  background-color: rgb(var(--q-elevated));
+}
+
+.dark .bg-quorum-blue.text-white {
+  color: #14202e;
+}
+
+.dark [data-testid="react-flow-graph"] .react-flow__node {
+  background-color: rgb(var(--q-elevated)) !important;
+  color: rgb(var(--q-ink)) !important;
 }

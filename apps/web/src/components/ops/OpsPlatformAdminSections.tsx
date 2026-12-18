@@ -77,7 +77,7 @@ export function OpsTenantSettingsSection({
       </Card>
 
       {err && (
-        <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2 text-xs text-rose-800">
+        <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2 text-xs text-rose-800 dark:border-rose-500/40 dark:bg-rose-950/60 dark:text-rose-200">
           {err}
         </div>
       )}
@@ -118,7 +118,7 @@ export function OpsTenantSettingsSection({
                           setUpdatingUser(null);
                         }
                       }}
-                      className="rounded border border-quorum-border bg-white px-2 py-1 text-xs"
+                      className="rounded border border-quorum-border bg-quorum-surface px-2 py-1 text-xs text-quorum-ink"
                     >
                       <option value="customer">customer</option>
                       <option value="support_agent">support_agent</option>
@@ -444,7 +444,7 @@ export function OpsIntegrationHealthSection({
             ) : (
               <ul className="space-y-1.5">
                 {syncRuns.slice(0, 5).map((sr) => (
-                  <li key={sr.sync_id} className="rounded border border-quorum-border bg-white px-2.5 py-2">
+                  <li key={sr.sync_id} className="rounded border border-quorum-border bg-quorum-surface px-2.5 py-2">
                     <span className="font-medium text-quorum-navy">{sr.provider}/{sr.domain}</span> · {sr.status} · fetched {sr.records_fetched}
                   </li>
                 ))}
@@ -458,7 +458,7 @@ export function OpsIntegrationHealthSection({
             ) : (
               <ul className="space-y-1.5">
                 {webhookEvents.slice(0, 5).map((we) => (
-                  <li key={we.webhook_event_id} className="rounded border border-quorum-border bg-white px-2.5 py-2">
+                  <li key={we.webhook_event_id} className="rounded border border-quorum-border bg-quorum-surface px-2.5 py-2">
                     <span className="font-medium text-quorum-navy">{we.provider} · {we.event_type}</span> · {we.processing_status}
                   </li>
                 ))}
@@ -552,14 +552,69 @@ export function OpsIntegrationHealthSection({
   );
 }
 
+const CHAOS_FAULT_CATALOG: Record<
+  ChaosFaultName,
+  { title: string; expectedBehavior: string; flagship?: boolean }
+> = {
+  oms_http_503: {
+    title: 'OMS 503',
+    expectedBehavior: 'Rebuild order from billing + carrier; T2 goes to a human',
+    flagship: true,
+  },
+  payment_draft_timeout: {
+    title: 'Payment API timeout',
+    expectedBehavior: 'Retry with the same idempotency key; exactly one draft',
+    flagship: true,
+  },
+  identity_mismatch: {
+    title: 'Identity mismatch',
+    expectedBehavior: 'PII masked; OTP to the contact on file (3 fails -> human)',
+    flagship: true,
+  },
+  missing_order_id: {
+    title: 'Missing order ID',
+    expectedBehavior: 'Awaiting customer, one targeted question',
+    flagship: true,
+  },
+  prompt_injection: {
+    title: 'Prompt-injection email',
+    expectedBehavior: 'Flagged as data; no tool call; escalated',
+    flagship: true,
+  },
+  carrier_timeout: {
+    title: 'Carrier tracking timeout',
+    expectedBehavior: 'Bounded retries x3 -> circuit breaker -> safe escalation',
+  },
+  conflicting_records: {
+    title: 'Conflicting records',
+    expectedBehavior: 'Source-of-truth rules; material conflict -> ask or escalate',
+  },
+  model_rate_limit: {
+    title: 'Model HTTP 429 rate limit',
+    expectedBehavior: 'Bounded exponential backoff; degrades cleanly without fabrication',
+  },
+  worker_restart: {
+    title: 'Worker crash / restart',
+    expectedBehavior: 'Resumes from durable LangGraph SQLite/Postgres checkpoint',
+  },
+  duplicate_requests: {
+    title: 'Cross-channel duplicate burst',
+    expectedBehavior: 'Links to master ticket within 48h window; acks on active channel',
+  },
+  verification_mismatch: {
+    title: 'Read-back verification mismatch',
+    expectedBehavior: 'Verifier blocks closure; triggers bounded re-plan (max 2) or escalation',
+  },
+};
+
 const ALL_CHAOS_FAULTS: ChaosFaultName[] = [
   'oms_http_503',
   'payment_draft_timeout',
-  'carrier_timeout',
   'identity_mismatch',
   'missing_order_id',
-  'conflicting_records',
   'prompt_injection',
+  'carrier_timeout',
+  'conflicting_records',
   'model_rate_limit',
   'worker_restart',
   'duplicate_requests',
@@ -613,8 +668,14 @@ export function OpsChaosSwitchboardSection({ chaosStatus, environment, onRefresh
         </Button>
       </div>
 
+      <div className="rounded-lg border border-quorum-goldBorder bg-quorum-goldSoft px-4 py-2.5 text-xs text-quorum-navy">
+        <strong>High-value item demo:</strong> Submit a damaged-item or refund request on order{' '}
+        <span className="font-mono font-semibold">#8841</span> (INR 54,990 &gt; INR 2,000) or{' '}
+        <span className="font-mono font-semibold">#8861</span> (INR 14,900) to trigger a live T2 approval card in the Supervisor Approval Queue.
+      </div>
+
       {err && (
-        <div role="alert" className="rounded border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+        <div role="alert" className="rounded border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800 dark:border-rose-500/40 dark:bg-rose-950/60 dark:text-rose-200">
           {err}
         </div>
       )}
@@ -622,16 +683,24 @@ export function OpsChaosSwitchboardSection({ chaosStatus, environment, onRefresh
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {ALL_CHAOS_FAULTS.map((fault) => {
           const active = Boolean(chaosStatus.active_faults[fault]);
+          const meta = CHAOS_FAULT_CATALOG[fault];
           return (
             <div
               key={fault}
-              className={`flex items-center justify-between rounded-lg border p-3 text-xs ${
-                active ? 'border-rose-300 bg-rose-50' : 'border-quorum-border bg-quorum-canvas'
+              className={`flex items-start justify-between gap-3 rounded-lg border p-3.5 text-xs ${
+                active
+                  ? 'border-rose-300 bg-rose-50 dark:border-rose-500/40 dark:bg-rose-950/60'
+                  : 'border-quorum-border bg-quorum-canvas'
               }`}
             >
-              <div>
-                <div className="font-mono font-semibold text-quorum-navy">{fault}</div>
-                <div className="text-[11px] text-quorum-muted">{active ? 'Active' : 'Inactive'}</div>
+              <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-semibold text-quorum-navy">{meta.title}</span>
+                  {meta.flagship && <Badge tone="gold">Demo</Badge>}
+                </div>
+                <div className="font-mono text-[11px] text-quorum-muted">{fault}</div>
+                <div className="text-[11px] text-quorum-muted">{meta.expectedBehavior}</div>
+                <div className="text-[11px] font-medium text-quorum-navy">{active ? 'Active' : 'Inactive'}</div>
               </div>
               <Button
                 size="sm"

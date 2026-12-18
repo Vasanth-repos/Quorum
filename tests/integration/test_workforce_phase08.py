@@ -198,7 +198,10 @@ def test_clarification_interrupt_and_resume_flow(phase08_env):
     assert after["approvals"]["approval_id"]
 
 
-def test_invalid_plan_rejected_before_executor_and_missing_credentials_degraded(phase08_env):
+def test_invalid_plan_rejected_before_executor_and_missing_credentials_degraded(
+    phase08_env,
+    monkeypatch: pytest.MonkeyPatch,
+):
     client, _sf = phase08_env
     agent_hdr = login_headers(client, username="agent1@quorum.local")
 
@@ -237,8 +240,10 @@ def test_invalid_plan_rejected_before_executor_and_missing_credentials_degraded(
     assert any(e["event_type"] == "PLAN_VALIDATION_REJECTED" for e in bad["operational_events"])
 
     # 2. Switching to live litellm mode without credentials fails cleanly to DEGRADED_MODEL_UNAVAILABLE
-    settings.quorum_llm_mode = "litellm"
-    settings.gemini_api_key = ""
+    monkeypatch.setattr(settings, "quorum_llm_mode", "litellm")
+    monkeypatch.setattr(settings, "gemini_api_key", "")
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
     degraded_resp = client.post(
         "/api/v1/workflows/cases",
         headers=agent_hdr,

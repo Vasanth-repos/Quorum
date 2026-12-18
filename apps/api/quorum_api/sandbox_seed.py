@@ -412,6 +412,10 @@ def seed_sandbox_data(db: Session, *, tenant_id: str | None = None) -> dict[str,
         sku_row = INVENTORY_CATALOG[(n - 8841) % (len(INVENTORY_CATALOG) - 1)]
         status_choice = rng.choice(["DELIVERED", "DELIVERED", "PACKED", "PLACED", "DISPATCHED", "RETURNED"])
         days_ago = rng.randint(1, 14) if status_choice in ("DELIVERED", "RETURNED") else 0
+        if n == 8861:
+            # Pin showcase Order #8861 (Priya Nair ThunderDock TB4 Pro INR 14,900) as DELIVERED for demo refund workflow
+            status_choice = "DELIVERED"
+            days_ago = 3
         ship_status = (
             "DELIVERED"
             if status_choice in ("DELIVERED", "RETURNED")

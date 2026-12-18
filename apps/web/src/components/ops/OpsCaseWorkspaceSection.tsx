@@ -77,7 +77,7 @@ export function OpsCaseWorkspaceSection({
             onChange={(e) => {
               if (e.target.value) onSelectWorkflow(e.target.value);
             }}
-            className="rounded-md border border-quorum-border bg-white px-3 py-1.5 text-xs font-medium text-quorum-navy"
+            className="rounded-md border border-quorum-border bg-quorum-surface px-3 py-1.5 text-xs font-medium text-quorum-navy"
           >
             <option value="">Switch recent workflow...</option>
             {workflows.map((w) => (
@@ -212,6 +212,15 @@ export function OpsCaseWorkspaceSection({
               <h3 className="mb-3 text-sm font-semibold text-quorum-navy">
                 Structured Decision Summary &amp; Retrieved Evidence
               </h3>
+              {workspace.workflow?.facts_degraded && (
+                <div className="mb-3 flex flex-wrap items-center gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900 dark:border-amber-500/40 dark:bg-amber-950/60 dark:text-amber-200">
+                  <Badge tone="warn">Degraded Fallback Active</Badge>
+                  <span>
+                    Primary source unavailable ({(workspace.workflow.degraded_sources || []).join(', ') || 'OMS'}); facts rebuilt from Billing + Carrier read-back.
+                  </span>
+                </div>
+              )}
+
               {workspace.workflow?.proposed_plan && (
                 <div className="mb-3 rounded-md border border-quorum-border bg-quorum-canvas p-3 text-xs">
                   <div className="font-semibold text-quorum-navy">
@@ -253,6 +262,31 @@ export function OpsCaseWorkspaceSection({
                 <p className="mt-1 text-quorum-muted">
                   Policy v{workspace.proof_receipt.policy_version} ({workspace.proof_receipt.clause_ids.join(', ')}) · Audit #{workspace.proof_receipt.audit_seq_id}
                 </p>
+                <div className="mt-3 grid gap-2 sm:grid-cols-2" data-testid="workspace-proof-diff">
+                  <div className="rounded border border-quorum-border bg-quorum-canvas p-2.5">
+                    <div className="mb-1 font-semibold text-quorum-navy">Before State</div>
+                    <pre className="overflow-x-auto whitespace-pre-wrap text-[11px] text-quorum-muted">
+                      {JSON.stringify(workspace.proof_receipt.redacted_before_state, null, 2)}
+                    </pre>
+                  </div>
+                  <div className="rounded border border-quorum-border bg-quorum-canvas p-2.5">
+                    <div className="mb-1 font-semibold text-quorum-navy">Verified After State</div>
+                    <pre className="overflow-x-auto whitespace-pre-wrap text-[11px] text-quorum-muted">
+                      {JSON.stringify(workspace.proof_receipt.redacted_after_state, null, 2)}
+                    </pre>
+                  </div>
+                </div>
+                {Object.keys(workspace.proof_receipt.state_diff || {}).length > 0 && (
+                  <div className="mt-2 rounded border border-emerald-200 bg-emerald-50/70 p-2.5 dark:border-emerald-500/35 dark:bg-emerald-950/40">
+                    <div className="mb-1 font-semibold text-quorum-navy">Verified State Diff</div>
+                    <pre className="overflow-x-auto whitespace-pre-wrap text-[11px] text-quorum-muted">
+                      {JSON.stringify(workspace.proof_receipt.state_diff, null, 2)}
+                    </pre>
+                  </div>
+                )}
+                <div className="mt-2 font-mono text-[11px] text-quorum-muted">
+                  SHA-256 Chain Hash: {workspace.proof_receipt.audit_entry_hash}
+                </div>
               </Card>
             )}
           </div>

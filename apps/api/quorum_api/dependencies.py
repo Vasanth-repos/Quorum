@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import socket
 import time
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -28,10 +29,16 @@ def check_database_health() -> DependencyHealth:
 def check_redis_health() -> DependencyHealth:
     started = time.perf_counter()
     try:
+        parsed = urlparse(settings.quorum_redis_url)
+        if parsed.hostname:
+            host = "127.0.0.1" if parsed.hostname == "localhost" else parsed.hostname
+            port = parsed.port or 6379
+            with socket.create_connection((host, port), timeout=0.25):
+                pass
         client = redis.Redis.from_url(
             settings.quorum_redis_url,
-            socket_connect_timeout=0.6,
-            socket_timeout=0.6,
+            socket_connect_timeout=0.5,
+            socket_timeout=0.5,
             decode_responses=True,
         )
         client.ping()

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import socket
 import time
 from dataclasses import dataclass
+from urllib.parse import urlparse
 
 import boto3
 from botocore.client import Config
@@ -62,6 +64,13 @@ class S3StorageClient:
     def health_check(self) -> AdapterHealthStatus:
         started = time.perf_counter()
         try:
+            if self._config.endpoint_url:
+                parsed = urlparse(self._config.endpoint_url)
+                if parsed.hostname:
+                    host = "127.0.0.1" if parsed.hostname == "localhost" else parsed.hostname
+                    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+                    with socket.create_connection((host, port), timeout=0.25):
+                        pass
             self._client.head_bucket(Bucket=self._config.bucket)
             latency = round((time.perf_counter() - started) * 1000, 2)
             return AdapterHealthStatus(

@@ -267,3 +267,11 @@ def test_command_centre_metrics_approvals_rbac_escalations_policies_and_ws(phase
         assert conn["type"] == "connected"
         ws.send_json({"type": "ping"})
         assert ws.receive_json()["type"] == "pong"
+
+    # 10. Evaluation target summary endpoint enforces staff RBAC and exposes real report targets
+    assert client.get("/api/v1/ops/evaluation-summary", headers=priya_hdr).status_code == 403
+    eval_res = client.get("/api/v1/ops/evaluation-summary", headers=sup_hdr)
+    assert eval_res.status_code == 200, eval_res.text
+    eval_body = eval_res.json()
+    assert len(eval_body["target_checks"]) >= 6
+    assert eval_body["heldout_systems"]

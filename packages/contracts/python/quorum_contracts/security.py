@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 QuorumRole = Literal[
     "customer",
@@ -14,12 +15,90 @@ QuorumRole = Literal[
     "auditor",
 ]
 
+DemoRoleKey = Literal["customer", "supervisor"]
+
+_EMAIL_FORMAT_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
 
 class OIDCTokenRequest(BaseModel):
     username: str = Field(..., min_length=2, max_length=160)
     password: str = Field(..., min_length=1, max_length=200)
     tenant_id: str = Field(..., min_length=2, max_length=64)
     issue_cookie: bool = False
+
+
+class CustomerRegisterRequest(BaseModel):
+    """Self-service customer registration payload. Role elevation fields are forbidden."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    full_name: str = Field(..., min_length=2, max_length=140)
+    email: str = Field(..., min_length=5, max_length=160)
+    password: str = Field(..., min_length=8, max_length=200)
+    tenant_id: str = Field(default="sandbox-default", min_length=2, max_length=64)
+    issue_cookie: bool = False
+
+    @field_validator("full_name")
+    @classmethod
+    def _clean_full_name(cls, v: str) -> str:
+        cleaned = " ".join(v.strip().split())
+        if len(cleaned) < 2:
+            raise ValueError("Full name must be at least 2 characters.")
+        return cleaned
+
+    @field_validator("email")
+    @classmethod
+    def _clean_email(cls, v: str) -> str:
+        cleaned = v.strip().lower()
+        if not _EMAIL_FORMAT_RE.match(cleaned):
+            raise ValueError("Please provide a valid email address.")
+        return cleaned
+
+
+class DemoRoleOption(BaseModel):
+    role: DemoRoleKey
+    label: str
+    description: str
+    tenant_id: str
+
+
+class DemoOptionsOut(BaseModel):
+    enabled: bool
+    forgot_password_configured: bool = False
+    forgot_password_notice: str
+    roles: list[DemoRoleOption] = Field(default_factory=list)
+
+
+class DemoLoginRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    role: DemoRoleKey
+    tenant_id: str = Field(default="sandbox-default", min_length=2, max_length=64)
+    issue_cookie: bool = False
+
+
+class ForgotPasswordRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: str = Field(..., min_length=5, max_length=160)
+    tenant_id: str = Field(default="sandbox-default", min_length=2, max_length=64)
+
+    @field_validator("email")
+    @classmethod
+    def _clean_forgot_email(cls, v: str) -> str:
+        cleaned = v.strip().lower()
+        if not _EMAIL_FORMAT_RE.match(cleaned):
+            raise ValueError("Please provide a valid email address.")
+        return cleaned
+
+
+class ForgotPasswordResponse(BaseModel):
+    message: str
+
+
+class TenantOptionOut(BaseModel):
+    tenant_id: str
+    name: str
 
 
 class OIDCTokenResponse(BaseModel):

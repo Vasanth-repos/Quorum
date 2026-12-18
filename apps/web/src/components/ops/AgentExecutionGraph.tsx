@@ -164,14 +164,14 @@ export function AgentExecutionGraph({ workflow }: AgentExecutionGraphProps) {
         label,
         animated: false,
         style: {
-          stroke: activePath ? '#0F2342' : '#CBD5E1',
+          stroke: activePath ? 'rgb(var(--q-blue))' : 'rgb(var(--q-border))',
           strokeWidth: activePath ? 2 : 1.25,
         },
         markerEnd: {
           type: MarkerType.ArrowClosed,
-          color: activePath ? '#0F2342' : '#CBD5E1',
+          color: activePath ? 'rgb(var(--q-blue))' : 'rgb(var(--q-border))',
         },
-        labelStyle: { fontSize: 10, fill: '#526075' },
+        labelStyle: { fontSize: 10, fill: 'rgb(var(--q-muted))' },
       };
     });
 
@@ -188,7 +188,7 @@ export function AgentExecutionGraph({ workflow }: AgentExecutionGraphProps) {
 
   return (
     <Card className="overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-quorum-border bg-white px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-quorum-border bg-quorum-surface px-4 py-3">
         <div>
           <h3 className="text-sm font-semibold text-quorum-navy">
             Live Agent Execution Graph ({workflow.workflow_id})
@@ -199,6 +199,12 @@ export function AgentExecutionGraph({ workflow }: AgentExecutionGraphProps) {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {workflow.facts_degraded && (
+            <Badge tone="warn">
+              Degraded Fallback ({(workflow.degraded_sources || []).join(', ') || 'Billing + Carrier'})
+            </Badge>
+          )}
+          {workflow.prompt_injection_detected && <Badge tone="danger">Prompt Injection Blocked</Badge>}
           <Badge tone="navy">Planner: {workflow.planner_model}</Badge>
           <Badge tone={workflow.status === 'COMPLETED' ? 'success' : workflow.status === 'ESCALATED' ? 'danger' : 'gold'}>
             {workflow.status}
@@ -214,12 +220,12 @@ export function AgentExecutionGraph({ workflow }: AgentExecutionGraphProps) {
           proOptions={{ hideAttribution: true }}
           nodesConnectable={false}
         >
-          <Background color="#E2E7EF" gap={18} />
+          <Background color="rgb(var(--q-border))" gap={18} />
           <Controls showInteractive={false} />
         </ReactFlow>
       </div>
 
-      <div className="border-t border-quorum-border bg-white px-4 py-3">
+      <div className="border-t border-quorum-border bg-quorum-surface px-4 py-3">
         <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-quorum-muted">
           Recorded Operational Event Trace ({workflow.operational_events.length})
         </h4>

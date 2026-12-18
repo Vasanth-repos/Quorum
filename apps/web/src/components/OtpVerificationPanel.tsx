@@ -55,10 +55,10 @@ export function OtpVerificationPanel({ account, onVerified, compact = false }: O
   };
 
   return (
-    <div className={`rounded-lg border border-quorum-border bg-white ${compact ? 'p-4' : 'p-5'}`}>
+    <div className={`rounded-xl border border-quorum-border bg-quorum-surface shadow-card ${compact ? 'p-4' : 'p-5'}`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-start gap-2.5">
-          <KeyRound className="mt-0.5 h-4 w-4 text-quorum-navy" aria-hidden="true" />
+          <KeyRound className="mt-0.5 h-4 w-4 text-quorum-blue" aria-hidden="true" />
           <div>
             <h3 className="text-sm font-semibold text-quorum-navy">
               One-Time Passcode Verification
@@ -69,7 +69,7 @@ export function OtpVerificationPanel({ account, onVerified, compact = false }: O
           </div>
         </div>
         {account.otp_verified && !verifiedMessage && (
-          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-800">
+          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-800 dark:border-emerald-500/35 dark:bg-emerald-950/60 dark:text-emerald-200">
             <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
             Verified on file
           </span>
@@ -77,14 +77,14 @@ export function OtpVerificationPanel({ account, onVerified, compact = false }: O
       </div>
 
       {error && (
-        <div role="alert" className="mt-3 flex items-start gap-2 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+        <div role="alert" className="mt-3 flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800 dark:border-rose-500/40 dark:bg-rose-950/60 dark:text-rose-200">
           <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>{error}</span>
         </div>
       )}
 
       {verifiedMessage && (
-        <div role="status" className="mt-3 flex items-start gap-2 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+        <div role="status" className="mt-3 flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:border-emerald-500/35 dark:bg-emerald-950/60 dark:text-emerald-200">
           <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>{verifiedMessage}</span>
         </div>
@@ -96,10 +96,10 @@ export function OtpVerificationPanel({ account, onVerified, compact = false }: O
           onClick={() => setChannel('email')}
           disabled={!account.email_verified}
           aria-pressed={channel === 'email'}
-          className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium ${
+          className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium ${
             channel === 'email'
-              ? 'border-quorum-navy bg-quorum-navySoft text-quorum-navy'
-              : 'border-quorum-border bg-white text-quorum-muted'
+              ? 'border-quorum-blue bg-quorum-blueSoft text-quorum-blue'
+              : 'border-quorum-border bg-quorum-surface text-quorum-muted'
           } disabled:opacity-50`}
         >
           <Mail className="h-3.5 w-3.5" aria-hidden="true" />
@@ -111,10 +111,10 @@ export function OtpVerificationPanel({ account, onVerified, compact = false }: O
           onClick={() => setChannel('sms')}
           disabled={!account.phone_verified}
           aria-pressed={channel === 'sms'}
-          className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium ${
+          className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium ${
             channel === 'sms'
-              ? 'border-quorum-navy bg-quorum-navySoft text-quorum-navy'
-              : 'border-quorum-border bg-white text-quorum-muted'
+              ? 'border-quorum-blue bg-quorum-blueSoft text-quorum-blue'
+              : 'border-quorum-border bg-quorum-surface text-quorum-muted'
           } disabled:opacity-50`}
         >
           <Phone className="h-3.5 w-3.5" aria-hidden="true" />
@@ -125,7 +125,7 @@ export function OtpVerificationPanel({ account, onVerified, compact = false }: O
           type="button"
           onClick={() => void handleRequestOtp()}
           disabled={sending}
-          className="ml-auto rounded-md bg-quorum-navy px-3 py-1.5 text-xs font-semibold text-white hover:bg-quorum-navyHover disabled:opacity-60"
+          className="ml-auto rounded-md bg-quorum-blue px-3 py-1.5 text-xs font-semibold text-white hover:bg-quorum-blueHover disabled:opacity-60"
         >
           {sending ? 'Sending...' : challenge ? 'Resend Code' : 'Send Code'}
         </button>
@@ -145,14 +145,14 @@ export function OtpVerificationPanel({ account, onVerified, compact = false }: O
               value={otpCode}
               onChange={(e) => setOtpCode(e.target.value)}
               placeholder="6-digit OTP"
-              className="w-full rounded-md border border-quorum-border px-3 py-1.5 text-sm tabular-nums focus:border-quorum-navy focus:outline-none"
+              className="w-full rounded-md border border-quorum-border bg-quorum-elevated px-3 py-1.5 text-sm tabular-nums text-quorum-ink focus:border-quorum-blue focus:outline-none"
             />
           </div>
           <button
             type="button"
             onClick={() => void handleVerifyOtp()}
             disabled={verifying}
-            className="rounded-md border border-quorum-gold bg-quorum-goldSoft px-3.5 py-1.5 text-xs font-semibold text-quorum-navy hover:bg-amber-100 disabled:opacity-60"
+            className="rounded-md border border-quorum-gold bg-quorum-goldSoft px-3.5 py-1.5 text-xs font-semibold text-quorum-navy hover:opacity-90 disabled:opacity-60"
           >
             {verifying ? 'Verifying...' : 'Verify OTP'}
           </button>

@@ -200,7 +200,11 @@ export function OpsProofLedgerSection({
       {integrity && (
         <Card
           data-testid="ledger-integrity-card"
-          className={`p-4 text-xs ${integrity.valid ? 'border-emerald-200 bg-emerald-50' : 'border-rose-200 bg-rose-50'}`}
+          className={`p-4 text-xs ${
+            integrity.valid
+              ? 'border-emerald-200 bg-emerald-50 dark:border-emerald-500/35 dark:bg-emerald-950/50'
+              : 'border-rose-200 bg-rose-50 dark:border-rose-500/40 dark:bg-rose-950/60'
+          }`}
         >
           <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
             <span className="flex items-center gap-1.5 text-quorum-navy">
@@ -239,6 +243,26 @@ export function OpsProofLedgerSection({
                 <span>Case: <strong className="text-quorum-navy">{r.case_id}</strong></span>
                 <span>Action: <strong className="text-quorum-navy">{r.proposed_action}</strong></span>
                 <span>Policy: <strong className="text-quorum-navy">v{r.policy_version} ({r.clause_ids.join(', ')})</strong></span>
+              </div>
+              <div className="mt-2.5 grid gap-2 sm:grid-cols-3" data-testid={`proof-diff-${r.receipt_id}`}>
+                <div className="rounded border border-quorum-border bg-quorum-canvas p-2.5">
+                  <div className="mb-1 font-semibold text-quorum-navy">Before State</div>
+                  <pre className="overflow-x-auto whitespace-pre-wrap text-[11px] text-quorum-muted">
+                    {JSON.stringify(r.redacted_before_state, null, 2)}
+                  </pre>
+                </div>
+                <div className="rounded border border-quorum-border bg-quorum-canvas p-2.5">
+                  <div className="mb-1 font-semibold text-quorum-navy">Verified After State</div>
+                  <pre className="overflow-x-auto whitespace-pre-wrap text-[11px] text-quorum-muted">
+                    {JSON.stringify(r.redacted_after_state, null, 2)}
+                  </pre>
+                </div>
+                <div className="rounded border border-quorum-border bg-quorum-canvas p-2.5">
+                  <div className="mb-1 font-semibold text-quorum-navy">State Diff</div>
+                  <pre className="overflow-x-auto whitespace-pre-wrap text-[11px] text-quorum-muted">
+                    {JSON.stringify(r.state_diff, null, 2)}
+                  </pre>
+                </div>
               </div>
               <div className="mt-2 font-mono text-[11px] text-quorum-muted">
                 SHA-256 Chain Hash: {r.audit_entry_hash}
@@ -306,7 +330,7 @@ export function OpsKBAdminSection({ docs, canWrite, canAdmin, loading, onRefresh
       </div>
 
       {statusMsg && (
-        <div className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+        <div className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:border-emerald-500/35 dark:bg-emerald-950/50 dark:text-emerald-200">
           {statusMsg}
         </div>
       )}

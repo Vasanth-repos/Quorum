@@ -100,11 +100,20 @@ class ApiSettings(BaseSettings):
     quorum_mcp_gateway_hmac_secret: str = "dev-mcp-gateway-secret-override-in-prod"
     quorum_require_mcp_gateway_for_writes: bool = False
 
-    # Phase 08: Multi-Agent LangGraph Orchestrator & LiteLLM Routing
+    # Phase 08: Multi-Agent LangGraph Orchestrator & LiteLLM Free-Tier Routing
     quorum_llm_mode: str = "litellm"  # litellm | test_double
     gemini_api_key: str = ""
-    quorum_planner_model: str = "gemini/gemini-2.5-pro"
-    quorum_worker_model: str = "gemini/gemini-2.5-flash"
+    quorum_planner_model: str = "gemini/gemini-4-hydrogen"
+    quorum_worker_model: str = "gemini/gemini-3.5-flash-lite"
+    quorum_fallback_model: str = "gemini/gemini-3.1-flash-lite"
+    quorum_orchestrator_model: str = "gemini/gemini-4-hydrogen"
+    quorum_policy_verifier_model: str = "gemini/gemini-4-hydrogen"
+    quorum_retrieval_model: str = "gemini/gemini-3.8-flash"
+    quorum_executor_model: str = "gemini/gemini-3.8-flash"
+    quorum_verifier_model: str = "gemini/gemini-3.8-flash"
+    quorum_communicator_model: str = "gemini/gemini-3.5-flash-lite"
+    quorum_intake_model: str = "gemini/gemini-3.5-flash-lite"
+    quorum_classifier_model: str = "gemini/gemini-3.5-flash-lite"
     quorum_workflow_max_replans: int = 2
     quorum_workflow_deadline_seconds: int = 120
     quorum_workflow_token_budget: int = 16000

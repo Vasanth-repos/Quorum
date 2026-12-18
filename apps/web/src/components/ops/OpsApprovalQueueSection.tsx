@@ -54,7 +54,7 @@ export function OpsApprovalQueueSection({
       )}
 
       {errorMsg && (
-        <div role="alert" className="flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+        <div role="alert" className="flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:border-rose-500/40 dark:bg-rose-950/60 dark:text-rose-200">
           <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>{errorMsg}</span>
         </div>
@@ -71,6 +71,12 @@ export function OpsApprovalQueueSection({
             const roleEligible = app.required_roles.includes(userRole);
             const reviewed = Boolean(reviewedMap[app.approval_id]);
             const noteVal = notesMap[app.approval_id] ?? '';
+            const hasDegradedEvidence = (app.evidence_refs || []).some(
+              (ev) =>
+                ev.source.toLowerCase().includes('degraded') ||
+                (ev.provenance || '').toLowerCase().includes('degraded') ||
+                ev.summary.toLowerCase().includes('rebuilt')
+            );
 
             return (
               <Card key={app.approval_id} className="overflow-hidden" data-testid={`approval-card-${app.approval_id}`}>
@@ -82,6 +88,7 @@ export function OpsApprovalQueueSection({
                       {app.status}
                     </Badge>
                     {app.requires_dual_approval && <Badge tone="warn">Dual Distinct Approval Required</Badge>}
+                    {hasDegradedEvidence && <Badge tone="warn">Degraded Facts (Billing + Carrier)</Badge>}
                   </div>
                   <div className="flex items-center gap-2 text-xs">
                     <button
@@ -119,6 +126,69 @@ export function OpsApprovalQueueSection({
                     </div>
                   </div>
 
+                  <div
+                    className="rounded-lg border border-quorum-border bg-quorum-canvas p-3.5"
+                    data-testid={`approval-governance-${app.approval_id}`}
+                  >
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-quorum-navy">
+                        {app.requires_dual_approval ? 'Dual-Control T2 Approval Chain' : 'T2 Approval Chain'}
+                      </span>
+                      <span className="text-[11px] text-quorum-muted">
+                        Required roles: {app.required_roles.join(', ')}
+                      </span>
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div className="rounded-md border border-quorum-border bg-quorum-surface p-2.5">
+                        <div className="text-[11px] uppercase tracking-wide text-quorum-muted">First Approver</div>
+                        {app.approver_1_user_id ? (
+                          <>
+                            <div className="mt-0.5 font-semibold text-quorum-navy">
+                              {app.approver_1_user_id} ({app.approver_1_role || 'approver'})
+                            </div>
+                            <div className="text-[11px] text-emerald-700 dark:text-emerald-300 tabular-nums">
+                              Signed {app.approved_1_at ? formatDateTime(app.approved_1_at) : 'recorded'}
+                            </div>
+                          </>
+                        ) : (
+                          <div className="mt-0.5 text-quorum-muted">Awaiting first authorized approver</div>
+                        )}
+                      </div>
+
+                      <div className="rounded-md border border-quorum-border bg-quorum-surface p-2.5">
+                        <div className="text-[11px] uppercase tracking-wide text-quorum-muted">Second Approver</div>
+                        {!app.requires_dual_approval ? (
+                          <div className="mt-0.5 text-quorum-muted">Not required under current policy threshold</div>
+                        ) : app.approver_2_user_id ? (
+                          <>
+                            <div className="mt-0.5 font-semibold text-quorum-navy">
+                              {app.approver_2_user_id} ({app.approver_2_role || 'approver'})
+                            </div>
+                            <div className="text-[11px] text-emerald-700 dark:text-emerald-300 tabular-nums">
+                              Signed {app.approved_2_at ? formatDateTime(app.approved_2_at) : 'recorded'}
+                            </div>
+                          </>
+                        ) : (
+                          <div className="mt-0.5 font-medium text-amber-700 dark:text-amber-300">
+                            Pending distinct co-signer (same approver blocked)
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <div className="mt-2.5 text-[11px] text-quorum-muted">
+                      <strong className="text-quorum-navy">Pending conditions:</strong>{' '}
+                      {app.status === 'APPROVED'
+                        ? 'All required approvals verified; single-use credential minted.'
+                        : app.status === 'REJECTED' || app.status === 'EXPIRED'
+                        ? `Closed as ${app.status}; execution blocked.`
+                        : app.requires_dual_approval && app.status === 'PARTIALLY_APPROVED'
+                        ? `1 of 2 distinct signatures recorded (${app.approver_1_user_id} already signed). A second authorized user must co-sign before MCP execution can proceed.`
+                        : app.requires_dual_approval
+                        ? '2 distinct authorized approvers must independently confirm before MCP execution can proceed.'
+                        : '1 authorized T2 approver confirmation required prior to execution.'}
+                    </div>
+                  </div>
+
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div className="rounded-md border border-quorum-border bg-quorum-canvas p-3">
                       <div className="mb-1 font-semibold text-quorum-navy">Before State Preview</div>
@@ -137,7 +207,7 @@ export function OpsApprovalQueueSection({
                   {isActionable && canDecide && (
                     <div className="space-y-3 rounded-lg border border-quorum-navy/20 bg-quorum-navySoft/40 p-4">
                       {!roleEligible && (
-                        <p className="text-xs font-medium text-rose-800">
+                        <p className="text-xs font-medium text-rose-800 dark:text-rose-300">
                           Required roles for this action: {app.required_roles.join(', ')}. Backend authorization will deny {userRole}.
                         </p>
                       )}
@@ -147,7 +217,7 @@ export function OpsApprovalQueueSection({
                           type="checkbox"
                           checked={reviewed}
                           onChange={(e) => setReviewedMap((p) => ({ ...p, [app.approval_id]: e.target.checked }))}
-                          className="mt-0.5 accent-quorum-navy"
+                          className="mt-0.5 accent-quorum-blue"
                         />
                         <span>
                           I explicitly reviewed action <strong>{app.proposed_action}</strong> ({formatCurrencyMinor(app.amount_minor, app.currency)}), policy clauses ({app.clause_ids.join(', ')}), and before/after state preview.
@@ -161,7 +231,7 @@ export function OpsApprovalQueueSection({
                           placeholder="Required review rationale note..."
                           value={noteVal}
                           onChange={(e) => setNotesMap((p) => ({ ...p, [app.approval_id]: e.target.value }))}
-                          className="min-w-[240px] flex-1 rounded-md border border-quorum-border bg-white px-3 py-1.5 text-xs"
+                          className="min-w-[240px] flex-1 rounded-md border border-quorum-border bg-quorum-surface px-3 py-1.5 text-xs text-quorum-ink"
                         />
 
                         <Button

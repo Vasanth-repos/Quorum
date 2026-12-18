@@ -1,6 +1,7 @@
-import { CheckCircle2, Mail, Phone, ShieldCheck, UserCheck } from 'lucide-react';
+import { CheckCircle2, Mail, Palette, Phone, ShieldCheck, UserCheck } from 'lucide-react';
 import type { PortalAccountOut } from '@quorum/contracts';
 import { OtpVerificationPanel } from './OtpVerificationPanel';
+import { ThemeToggle } from './ui/ThemeToggle';
 
 interface AccountSecurityViewProps {
   account: PortalAccountOut;
@@ -10,10 +11,10 @@ interface AccountSecurityViewProps {
 export function AccountSecurityView({ account, onOtpVerified }: AccountSecurityViewProps) {
   return (
     <div className="mx-auto max-w-4xl space-y-6">
-      <section className="rounded-xl border border-quorum-border bg-white p-6">
+      <section className="rounded-xl border border-quorum-border bg-quorum-surface p-6 shadow-card">
         <div className="flex flex-wrap items-start justify-between gap-4 border-b border-quorum-border pb-4">
           <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-quorum-navySoft text-quorum-navy">
+            <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-quorum-blueSoft text-quorum-blue">
               <UserCheck className="h-5 w-5" aria-hidden="true" />
             </span>
             <div>
@@ -41,7 +42,7 @@ export function AccountSecurityView({ account, onOtpVerified }: AccountSecurityV
                 {account.email_masked}
               </span>
               {account.email_verified && (
-                <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-800">
+                <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-300">
                   <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
                   Verified
                 </span>
@@ -59,7 +60,7 @@ export function AccountSecurityView({ account, onOtpVerified }: AccountSecurityV
                 {account.phone_masked}
               </span>
               {account.phone_verified && (
-                <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-800">
+                <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-300">
                   <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
                   Verified
                 </span>
@@ -67,6 +68,21 @@ export function AccountSecurityView({ account, onOtpVerified }: AccountSecurityV
             </dd>
           </div>
         </dl>
+      </section>
+
+      <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-quorum-border bg-quorum-surface p-6 shadow-card">
+        <div className="flex items-center gap-3">
+          <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-quorum-elevated text-quorum-navy">
+            <Palette className="h-5 w-5" aria-hidden="true" />
+          </span>
+          <div>
+            <h2 className="text-sm font-semibold text-quorum-navy">Appearance &amp; Theme Preference</h2>
+            <p className="text-xs text-quorum-muted">
+              Switch between Light and Dark mode across all routes. Saved automatically to your browser profile.
+            </p>
+          </div>
+        </div>
+        <ThemeToggle />
       </section>
 
       <OtpVerificationPanel account={account} onVerified={() => void onOtpVerified()} />

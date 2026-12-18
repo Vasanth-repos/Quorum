@@ -35,7 +35,7 @@ test.describe('Quorum Customer Support Portal — Real End-to-End Customer Journ
     await page.getByRole('button', { name: /Sign in/i }).click();
 
     // 2. Customer Home & WebSocket Live indicator
-    await expect(page.getByRole('heading', { name: /Welcome back, Priya Nair/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Welcome back, Priya/i })).toBeVisible();
     await expect(page.getByTestId('ws-status')).toHaveText(/Live updates/i);
     await expect(page.getByRole('heading', { name: 'Order #8841' })).toBeVisible();
 

@@ -19,6 +19,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import type {
+  BenchmarkReportOut,
   ChaosSwitchboardOut,
   ConnectorConfigOut,
   ConnectorSyncRunOut,
@@ -49,6 +50,7 @@ import type {
 import { ApiClientError, foundationApi, integrationsApi, observabilityApi, opsApi } from '../../api/client';
 import { useOpsSocket } from '../../hooks/useOpsSocket';
 import { Badge, Button } from '../ui/primitives';
+import { ThemeToggle } from '../ui/ThemeToggle';
 import { OpsApprovalQueueSection } from './OpsApprovalQueueSection';
 import { OpsCaseWorkspaceSection } from './OpsCaseWorkspaceSection';
 import {
@@ -91,6 +93,7 @@ export function CommandCentreShell({ token, principal, onLogout }: CommandCentre
   const [error, setError] = useState<string | null>(null);
 
   const [overview, setOverview] = useState<OpsOverviewMetricsOut | null>(null);
+  const [evaluation, setEvaluation] = useState<BenchmarkReportOut | null>(null);
   const [tickets, setTickets] = useState<OpsTicketInboxItem[]>([]);
   const [totalTickets, setTotalTickets] = useState(0);
   const [ticketOffset, setTicketOffset] = useState(0);
@@ -154,11 +157,11 @@ export function CommandCentreShell({ token, principal, onLogout }: CommandCentre
         id: 'chaos',
         label: 'Chaos Switchboard',
         icon: Flame,
-        visible: isTenantAdmin && Boolean(resilience?.chaos_switchboard_enabled) && resilience?.environment !== 'production',
+        visible: isTenantAdmin && resilience?.environment !== 'production',
       },
     ];
     return items.filter((i) => i.visible);
-  }, [canReadApprovals, canReadAudit, canReadKb, isTenantAdmin, perms, resilience?.chaos_switchboard_enabled, resilience?.environment]);
+  }, [canReadApprovals, canReadAudit, canReadKb, isTenantAdmin, perms, resilience?.environment]);
 
   const loadSectionData = useCallback(
     async (targetSection: OpsSectionId, overrideCaseRef?: string | null, signal?: AbortSignal) => {
@@ -166,10 +169,14 @@ export function CommandCentreShell({ token, principal, onLogout }: CommandCentre
       setError(null);
       try {
         if (targetSection === 'overview' || !hasOverviewRef.current) {
-          const ov = await opsApi.getOverview();
+          const [ov, ev] = await Promise.all([
+            opsApi.getOverview(),
+            opsApi.getEvaluationSummary().catch(() => null),
+          ]);
           if (signal?.aborted) return;
           hasOverviewRef.current = true;
           setOverview(ov);
+          if (ev) setEvaluation(ev);
         }
         if (targetSection === 'tenant' || targetSection === 'escalations' || !hasTenantSettingsRef.current) {
           const ts = await opsApi.getTenantSettings().catch(() => null);
@@ -313,10 +320,10 @@ export function CommandCentreShell({ token, principal, onLogout }: CommandCentre
 
   return (
     <div className="min-h-screen bg-quorum-canvas text-quorum-ink">
-      <header className="sticky top-0 z-30 border-b border-quorum-border bg-white">
+      <header className="sticky top-0 z-30 border-b border-quorum-border bg-quorum-surface/95 backdrop-blur">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
-            <span className="flex h-9 w-9 items-center justify-center rounded-md border border-quorum-gold/60 bg-quorum-navy text-sm font-bold text-white">
+            <span className="flex h-9 w-9 items-center justify-center rounded-md border border-quorum-gold/60 bg-quorum-brand text-sm font-bold text-white">
               Q
             </span>
             <div>
@@ -329,12 +336,13 @@ export function CommandCentreShell({ token, principal, onLogout }: CommandCentre
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <ThemeToggle compact />
             <div className="inline-flex items-center gap-1.5 rounded-full border border-quorum-border bg-quorum-canvas px-2.5 py-1 text-xs font-medium text-quorum-navy">
               {connectionState === 'offline' ? (
-                <WifiOff className="h-3.5 w-3.5 text-rose-700" aria-hidden="true" />
+                <WifiOff className="h-3.5 w-3.5 text-rose-700 dark:text-rose-300" aria-hidden="true" />
               ) : (
-                <Wifi className="h-3.5 w-3.5 text-emerald-700" aria-hidden="true" />
+                <Wifi className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-300" aria-hidden="true" />
               )}
               <span data-testid="ops-ws-status">
                 {connectionState === 'connected' ? 'Ops Stream Live' : connectionState}
@@ -344,7 +352,7 @@ export function CommandCentreShell({ token, principal, onLogout }: CommandCentre
                   type="button"
                   onClick={reconnectNow}
                   aria-label="Reconnect Ops WebSocket"
-                  className="ml-1 rounded p-0.5 hover:bg-white"
+                  className="ml-1 rounded p-0.5 hover:bg-quorum-elevated"
                 >
                   <RefreshCw className="h-3 w-3" aria-hidden="true" />
                 </button>
@@ -362,7 +370,7 @@ export function CommandCentreShell({ token, principal, onLogout }: CommandCentre
 
       <div className="mx-auto grid max-w-[1440px] gap-6 px-4 py-6 sm:px-6 lg:grid-cols-12">
         <aside className="lg:col-span-3 xl:col-span-2">
-          <nav aria-label="Command Centre workspaces" className="space-y-1 rounded-xl border border-quorum-border bg-white p-2.5">
+          <nav aria-label="Command Centre workspaces" className="space-y-1 rounded-xl border border-quorum-border bg-quorum-surface p-2.5 shadow-card">
             {navItems.map((item) => {
               const Icon = item.icon;
               const active = section === item.id;
@@ -378,7 +386,7 @@ export function CommandCentreShell({ token, principal, onLogout }: CommandCentre
                   className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-semibold transition-colors ${
                     active
                       ? 'border-l-2 border-quorum-gold bg-quorum-navySoft text-quorum-navy'
-                      : 'text-quorum-muted hover:bg-slate-50 hover:text-quorum-navy'
+                      : 'text-quorum-muted hover:bg-quorum-elevated hover:text-quorum-navy'
                   }`}
                 >
                   <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -390,8 +398,58 @@ export function CommandCentreShell({ token, principal, onLogout }: CommandCentre
         </aside>
 
         <main className="space-y-5 lg:col-span-9 xl:col-span-10">
+          {(section === 'workspace' || section === 'chaos' || section === 'proofs' || section === 'health') && (
+            <div
+              role="tablist"
+              aria-label="Glass-Box Command Centre sections"
+              className="flex flex-wrap items-center gap-1.5 rounded-xl border border-quorum-border bg-quorum-surface p-1.5 shadow-card"
+            >
+              {(
+                [
+                  { id: 'workspace' as const, label: 'Execution Graph', visible: true },
+                  {
+                    id: 'chaos' as const,
+                    label: 'Chaos Switchboard',
+                    visible: Boolean(
+                      navItems.find((n) => n.id === 'chaos' && n.visible),
+                    ),
+                  },
+                  { id: 'proofs' as const, label: 'Audit Chain', visible: true },
+                  {
+                    id: 'health' as const,
+                    label: 'System Health',
+                    visible: canReadAudit,
+                  },
+                ] as const
+              )
+                .filter((t) => t.visible)
+                .map((tab) => {
+                  const active = section === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => {
+                        setError(null);
+                        setSection(tab.id);
+                      }}
+                      className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                        active
+                          ? 'bg-quorum-blue text-white'
+                          : 'text-quorum-muted hover:bg-quorum-elevated hover:text-quorum-navy'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+            </div>
+          )}
+
           {error && (
-            <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+            <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:border-rose-500/40 dark:bg-rose-950/60 dark:text-rose-200">
               <div className="flex items-center gap-2">
                 <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>{error}</span>
@@ -405,6 +463,7 @@ export function CommandCentreShell({ token, principal, onLogout }: CommandCentre
           {section === 'overview' && (
             <OpsOverviewSection
               metrics={overview}
+              evaluation={evaluation}
               loading={loading}
               onRefresh={() => void loadSectionData('overview')}
               onJumpTo={(tab) => setSection(tab)}

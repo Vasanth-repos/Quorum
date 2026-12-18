@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSock
 from langgraph.types import Command
 from quorum_contracts import (
     AttachmentUploadOut,
+    BenchmarkReportOut,
     OpsApprovalDetailOut,
     OpsApprovalReviewDecisionOut,
     OpsApprovalReviewDecisionRequest,
@@ -29,7 +30,7 @@ from sqlalchemy.orm import Session
 
 from policies.loader import load_policy_pack
 from quorum_api import db as api_db
-from quorum_api.config import settings
+from quorum_api.config import REPO_ROOT, settings
 from quorum_api.db import get_db, utcnow
 from quorum_api.intake.pipeline import _to_ticket_out
 from quorum_api.intake_db import IntakeTicketRecord, TicketLifecycleEventRecord
@@ -286,6 +287,21 @@ def get_ops_overview(
         active_alerts=active_alerts,
         metric_definitions=definitions,
     )
+
+
+@router.get("/evaluation-summary", response_model=BenchmarkReportOut)
+def get_ops_evaluation_summary(
+    principal: Principal = Depends(require_any_permission("ticketing:read", "audit:read", "approvals:read")),
+) -> BenchmarkReportOut:
+    """Return the persisted evaluation suite report (target checks vs measured outcomes) without fabrication."""
+    _assert_staff(principal)
+    report_path = REPO_ROOT / "reports" / "phase15_evaluation_report.json"
+    if not report_path.exists():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Evaluation benchmark report has not been generated yet.",
+        )
+    return BenchmarkReportOut.model_validate_json(report_path.read_text(encoding="utf-8"))
 
 
 @router.get("/tickets", response_model=PaginatedResponse[OpsTicketInboxItem])

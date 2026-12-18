@@ -60,6 +60,49 @@ export function CaseDetailView({
   const isRefundPendingSettlement = detail.verified_actions.some(
     (v) => v.action_type === 'stage_refund_draft'
   );
+  const stagesSeen = new Set((detail.timeline || []).map((t) => String(t.stage || '').toLowerCase()));
+  const hasIntake =
+    stagesSeen.has('intake') ||
+    detail.timeline.length > 0 ||
+    detail.messages.length > 0;
+  const hasClassification =
+    stagesSeen.has('classification') ||
+    stagesSeen.has('classifier') ||
+    ['AWAITING_APPROVAL', 'COMPLETED', 'PENDING_EXTERNAL_ACTION', 'VERIFIED_PARTIAL_COMPLETION', 'ESCALATED'].includes(
+      detail.status
+    );
+  const hasPolicy =
+    stagesSeen.has('policy') ||
+    stagesSeen.has('policy_verifier') ||
+    detail.approval_pending ||
+    detail.approval_summary.status !== 'NOT_REQUIRED' ||
+    ['COMPLETED', 'PENDING_EXTERNAL_ACTION', 'VERIFIED_PARTIAL_COMPLETION'].includes(detail.status);
+  const hasExecutionOrApproval =
+    stagesSeen.has('execution') ||
+    stagesSeen.has('executor') ||
+    stagesSeen.has('approval') ||
+    detail.verified_actions.length > 0 ||
+    detail.approval_summary.status === 'APPROVED';
+  const hasVerification =
+    Boolean(detail.proof_receipt) ||
+    detail.verified_actions.length > 0 ||
+    ['COMPLETED', 'PENDING_EXTERNAL_ACTION', 'VERIFIED_PARTIAL_COMPLETION'].includes(detail.status);
+  const hasCommunicated =
+    Boolean(detail.proof_receipt) ||
+    ['COMPLETED', 'PENDING_EXTERNAL_ACTION', 'VERIFIED_PARTIAL_COMPLETION'].includes(detail.status);
+
+  const pipelineStages = [
+    { label: 'Complaint Received', done: hasIntake, active: detail.status === 'AWAITING_CUSTOMER' },
+    { label: 'Classification', done: hasClassification, active: false },
+    { label: 'Policy Evaluation', done: hasPolicy, active: false },
+    {
+      label: 'Execution / Approval',
+      done: hasExecutionOrApproval,
+      active: detail.status === 'AWAITING_APPROVAL' || detail.approval_summary.status === 'PARTIALLY_APPROVED',
+    },
+    { label: 'Independent Verification', done: hasVerification, active: false },
+    { label: 'Resolution Communicated', done: hasCommunicated, active: false },
+  ];
 
   const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -148,7 +191,7 @@ export function CaseDetailView({
         <button
           type="button"
           onClick={onBack}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-quorum-navy hover:underline"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-quorum-blue hover:underline"
         >
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
           <span>Back to case history</span>
@@ -158,7 +201,7 @@ export function CaseDetailView({
           type="button"
           onClick={() => void onRefresh()}
           disabled={loading}
-          className="inline-flex items-center gap-1.5 rounded-md border border-quorum-border bg-white px-3 py-1.5 text-xs font-medium text-quorum-navy hover:bg-slate-50 disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-quorum-border bg-quorum-surface px-3 py-1.5 text-xs font-medium text-quorum-ink hover:bg-quorum-elevated disabled:opacity-50"
         >
           <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
           <span>Reconcile Status</span>
@@ -168,27 +211,30 @@ export function CaseDetailView({
       {actionError && (
         <div
           role="alert"
-          className="flex items-start gap-2.5 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+          className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:border-rose-500/40 dark:bg-rose-950/60 dark:text-rose-200"
         >
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <span>{actionError}</span>
         </div>
       )}
 
-      <section className="rounded-xl border border-quorum-border bg-white p-6">
+      <section className="space-y-4 rounded-2xl border border-quorum-border bg-quorum-surface p-6 shadow-card">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2 text-xs text-quorum-muted tabular-nums">
-              <span>{detail.case_id}</span>
+              <span className="font-mono font-semibold text-quorum-blue">{detail.case_id}</span>
               {detail.ticket_id && <span>· Ticket {detail.ticket_id}</span>}
               {detail.order_id && <span>· Order {detail.order_id}</span>}
               {detail.reopened_count > 0 && (
-                <span className="rounded bg-amber-50 px-2 py-0.5 font-medium text-amber-800">
+                <span className="rounded bg-amber-50 px-2 py-0.5 font-medium text-amber-800 dark:bg-amber-950/60 dark:text-amber-200">
                   Reopened ({detail.reopened_count})
                 </span>
               )}
             </div>
             <h1 className="text-xl font-semibold text-quorum-navy">{detail.subject}</h1>
+            {detail.customer_reply && (
+              <p className="text-sm text-quorum-muted">{detail.customer_reply}</p>
+            )}
           </div>
 
           <span
@@ -198,6 +244,28 @@ export function CaseDetailView({
             {st.label}
           </span>
         </div>
+
+        <ol
+          aria-label="Resolution lifecycle stages"
+          data-testid="case-pipeline-stages"
+          className="grid gap-2 border-t border-quorum-border pt-4 sm:grid-cols-3 lg:grid-cols-6"
+        >
+          {pipelineStages.map((stage, idx) => (
+            <li
+              key={stage.label}
+              className={`rounded-lg border px-2.5 py-2 text-[11px] font-medium ${
+                stage.done
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-500/35 dark:bg-emerald-950/50 dark:text-emerald-200'
+                  : stage.active
+                    ? 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-500/35 dark:bg-amber-950/50 dark:text-amber-200'
+                    : 'border-quorum-border bg-quorum-canvas text-quorum-muted'
+              }`}
+            >
+              <span className="block font-mono text-[10px] opacity-75">Stage {idx + 1}</span>
+              <span className="block font-semibold">{stage.label}</span>
+            </li>
+          ))}
+        </ol>
       </section>
 
       <div className="grid gap-6 lg:grid-cols-12">
@@ -207,15 +275,15 @@ export function CaseDetailView({
             detail.approval_summary.status === 'PARTIALLY_APPROVED') && (
             <section
               data-testid="approval-pending-banner"
-              className="rounded-xl border border-quorum-navy/30 bg-quorum-navySoft p-5"
+              className="rounded-xl border border-amber-300/70 bg-quorum-goldSoft p-5"
             >
               <div className="flex items-start gap-3">
                 <Clock className="mt-0.5 h-5 w-5 shrink-0 text-quorum-gold" aria-hidden="true" />
                 <div className="space-y-1">
                   <h2 className="text-sm font-semibold text-quorum-navy">
-                    Approval Pending Specialist Authorization
+                    Approval Pending Specialist Authorization ({detail.approval_summary.approvals_completed}/{detail.approval_summary.approvals_required})
                   </h2>
-                  <p className="text-sm text-quorum-navy/90">{detail.approval_summary.summary}</p>
+                  <p className="text-sm text-quorum-ink">{detail.approval_summary.summary}</p>
                   <p className="text-xs text-quorum-muted">
                     Quorum protects high-value replacements and refund drafts with authenticated human approval.
                     Your portal updates automatically as soon as review completes.
@@ -228,16 +296,16 @@ export function CaseDetailView({
           {detail.escalation_summary?.escalated && (
             <section
               data-testid="escalation-banner"
-              className="rounded-xl border border-rose-200 bg-rose-50 p-5"
+              className="rounded-xl border border-rose-200 bg-rose-50 p-5 dark:border-rose-500/40 dark:bg-rose-950/60"
             >
               <div className="flex items-start gap-3">
-                <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-700" aria-hidden="true" />
+                <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600 dark:text-rose-300" aria-hidden="true" />
                 <div className="space-y-1">
-                  <h2 className="text-sm font-semibold text-rose-900">
+                  <h2 className="text-sm font-semibold text-rose-900 dark:text-rose-100">
                     Escalated to Specialist Review
                   </h2>
-                  <p className="text-sm text-rose-800">{detail.escalation_summary.reason}</p>
-                  <p className="text-xs text-rose-700">{detail.escalation_summary.guidance}</p>
+                  <p className="text-sm text-rose-800 dark:text-rose-200">{detail.escalation_summary.reason}</p>
+                  <p className="text-xs text-rose-700 dark:text-rose-300">{detail.escalation_summary.guidance}</p>
                 </div>
               </div>
             </section>
@@ -267,7 +335,7 @@ export function CaseDetailView({
                 />
               )}
 
-              <div className="rounded-lg border border-quorum-border bg-white p-4">
+              <div className="rounded-lg border border-quorum-border bg-quorum-surface p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <p className="text-xs font-semibold text-quorum-navy">
@@ -277,7 +345,7 @@ export function CaseDetailView({
                       Every upload is MIME-verified and malware-scanned prior to linking.
                     </p>
                   </div>
-                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-quorum-border bg-quorum-canvas px-3 py-1.5 text-xs font-semibold text-quorum-navy hover:bg-slate-100">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-quorum-border bg-quorum-canvas px-3 py-1.5 text-xs font-semibold text-quorum-ink hover:bg-quorum-elevated">
                     <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>{uploadingFile ? 'Scanning...' : 'Upload file'}</span>
                     <input
@@ -290,7 +358,7 @@ export function CaseDetailView({
                   </label>
                 </div>
                 {uploadFeedback && (
-                  <p role="status" className="mt-2 text-xs font-medium text-emerald-800">
+                  <p role="status" className="mt-2 text-xs font-medium text-emerald-700 dark:text-emerald-300">
                     {uploadFeedback}
                   </p>
                 )}
@@ -308,7 +376,7 @@ export function CaseDetailView({
                       value={orderClarify}
                       onChange={(e) => setOrderClarify(e.target.value)}
                       placeholder="e.g., #8841"
-                      className="w-full rounded-md border border-quorum-border bg-white px-3 py-1.5 text-sm focus:border-quorum-navy focus:outline-none"
+                      className="w-full rounded-lg border border-quorum-border bg-quorum-surface px-3 py-1.5 text-sm focus:border-quorum-blue focus:outline-none"
                     />
                   </div>
                 )}
@@ -324,7 +392,7 @@ export function CaseDetailView({
                     value={clarificationText}
                     onChange={(e) => setClarificationText(e.target.value)}
                     placeholder="Describe the issue or physical damage clearly (for example: cracked screen and bent bezel)."
-                    className="w-full rounded-md border border-quorum-border bg-white px-3 py-2 text-sm focus:border-quorum-navy focus:outline-none"
+                    className="w-full rounded-lg border border-quorum-border bg-quorum-surface px-3 py-2 text-sm focus:border-quorum-blue focus:outline-none"
                   />
                 </div>
 
@@ -332,7 +400,7 @@ export function CaseDetailView({
                   <button
                     type="submit"
                     disabled={submittingClarify}
-                    className="rounded-md bg-quorum-navy px-4 py-2 text-xs font-semibold text-white hover:bg-quorum-navyHover disabled:opacity-60"
+                    className="rounded-lg bg-quorum-blue px-4 py-2 text-xs font-semibold text-white hover:bg-quorum-blueHover disabled:opacity-60"
                   >
                     {submittingClarify ? 'Sending response...' : 'Submit Clarification'}
                   </button>
@@ -344,10 +412,10 @@ export function CaseDetailView({
           {detail.verified_actions.length > 0 && (
             <section
               data-testid="verified-actions-card"
-              className="rounded-xl border border-quorum-border bg-white p-5"
+              className="rounded-xl border border-quorum-border bg-quorum-surface p-5 shadow-card"
             >
               <div className="mb-3 flex items-center gap-2">
-                <CheckCircle2 className="h-4 w-4 text-emerald-700" aria-hidden="true" />
+                <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
                 <h2 className="text-sm font-semibold text-quorum-navy">Verified Action Summary</h2>
               </div>
               <div className="space-y-3">
@@ -358,7 +426,7 @@ export function CaseDetailView({
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-semibold text-quorum-navy">{act.outcome_label}</span>
-                      <span className="rounded bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-800">
+                      <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200">
                         {act.status.replace(/_/g, ' ')}
                       </span>
                     </div>
@@ -368,7 +436,7 @@ export function CaseDetailView({
                       </p>
                     )}
                     {act.pending_external_note && (
-                      <p className="mt-2 rounded border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-xs text-sky-900">
+                      <p className="mt-2 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs text-blue-900 dark:border-zinc-700 dark:bg-zinc-800/80 dark:text-zinc-200">
                         {act.pending_external_note}
                       </p>
                     )}
@@ -381,9 +449,9 @@ export function CaseDetailView({
           {detail.proof_receipt && (
             <section
               data-testid="proof-receipt-card"
-              className="overflow-hidden rounded-xl border border-quorum-goldBorder bg-white shadow-sm"
+              className="overflow-hidden rounded-xl border border-quorum-goldBorder bg-quorum-surface shadow-card"
             >
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-quorum-gold/40 bg-quorum-navy px-5 py-3.5 text-white">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-quorum-gold/40 bg-quorum-brand px-5 py-3.5 text-white">
                 <div className="flex items-center gap-2">
                   <FileCheck2 className="h-4 w-4 text-quorum-gold" aria-hidden="true" />
                   <h2 className="text-sm font-semibold tracking-tight">Customer-Safe Resolution Proof Receipt</h2>
@@ -436,7 +504,7 @@ export function CaseDetailView({
                 </div>
 
                 {isRefundPendingSettlement && (
-                  <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                  <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-500/35 dark:bg-amber-950/60 dark:text-amber-200">
                     Note: Only a verified refund draft is recorded inside Quorum. Funds are released strictly via external finance settlement.
                   </p>
                 )}
@@ -444,14 +512,14 @@ export function CaseDetailView({
             </section>
           )}
 
-          <section className="rounded-xl border border-quorum-border bg-white p-5">
+          <section className="rounded-xl border border-quorum-border bg-quorum-surface p-5 shadow-card">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-quorum-border pb-3">
               <div className="flex items-center gap-2">
-                <MessageSquare className="h-4 w-4 text-quorum-navy" aria-hidden="true" />
+                <MessageSquare className="h-4 w-4 text-quorum-blue" aria-hidden="true" />
                 <h2 className="text-sm font-semibold text-quorum-navy">Support Conversation</h2>
               </div>
               {detail.ticket_id && (
-                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-quorum-border bg-white px-2.5 py-1 text-xs font-medium text-quorum-navy hover:bg-slate-50">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-quorum-border bg-quorum-surface px-2.5 py-1 text-xs font-medium text-quorum-ink hover:bg-quorum-elevated">
                   <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>{uploadingFile ? 'Uploading...' : 'Attach file'}</span>
                   <input
@@ -475,7 +543,7 @@ export function CaseDetailView({
                     className={`rounded-lg border p-3.5 text-sm ${
                       m.sender_type === 'customer'
                         ? 'border-quorum-border bg-quorum-canvas'
-                        : 'border-quorum-navy/20 bg-white'
+                        : 'border-quorum-blue/30 bg-quorum-surface'
                     }`}
                   >
                     <div className="mb-1 flex items-center justify-between gap-2 text-xs text-quorum-muted">
@@ -499,11 +567,11 @@ export function CaseDetailView({
                   {detail.attachments.map((att) => (
                     <li
                       key={att.attachment_id}
-                      className="inline-flex items-center gap-2 rounded-md border border-quorum-border bg-quorum-canvas px-2.5 py-1 text-xs"
+                      className="inline-flex items-center gap-2 rounded-lg border border-quorum-border bg-quorum-canvas px-2.5 py-1 text-xs"
                     >
                       <Paperclip className="h-3 w-3 text-quorum-muted" aria-hidden="true" />
                       <span className="font-medium text-quorum-navy">{att.filename}</span>
-                      <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">
+                      <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200">
                         {att.scan_status}
                       </span>
                     </li>
@@ -514,14 +582,14 @@ export function CaseDetailView({
           </section>
 
           {(detail.can_reopen || detail.status === 'PENDING_EXTERNAL_ACTION') && (
-            <section className="rounded-xl border border-quorum-border bg-white p-5 space-y-5">
+            <section className="rounded-xl border border-quorum-border bg-quorum-surface p-5 shadow-card space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-quorum-border pb-3">
                 <h2 className="text-sm font-semibold text-quorum-navy">Feedback &amp; Case Follow-Up</h2>
                 {detail.can_reopen && (
                   <button
                     type="button"
                     onClick={() => setShowReopenForm((v) => !v)}
-                    className="inline-flex items-center gap-1.5 rounded-md border border-quorum-border bg-white px-3 py-1 text-xs font-semibold text-quorum-navy hover:bg-slate-50"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-quorum-border bg-quorum-surface px-3 py-1 text-xs font-semibold text-quorum-ink hover:bg-quorum-elevated"
                   >
                     <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>{showReopenForm ? 'Hide reopen form' : 'Reopen case'}</span>
@@ -532,7 +600,7 @@ export function CaseDetailView({
               {detail.feedback ? (
                 <div
                   data-testid="submitted-feedback"
-                  className="rounded-lg border border-emerald-200 bg-emerald-50 p-3.5 text-xs text-emerald-900"
+                  className="rounded-lg border border-emerald-200 bg-emerald-50 p-3.5 text-xs text-emerald-900 dark:border-emerald-500/35 dark:bg-emerald-950/60 dark:text-emerald-200"
                 >
                   <div className="font-semibold">
                     Feedback recorded ({detail.feedback.rating}/5) ·{' '}
@@ -554,10 +622,10 @@ export function CaseDetailView({
                           onClick={() => setRating(n)}
                           aria-label={`${n} out of 5 stars`}
                           aria-pressed={rating === n}
-                          className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-semibold ${
+                          className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold ${
                             rating >= n
                               ? 'border-quorum-gold bg-quorum-goldSoft text-quorum-navy'
-                              : 'border-quorum-border bg-white text-quorum-muted'
+                              : 'border-quorum-border bg-quorum-surface text-quorum-muted'
                           }`}
                         >
                           <Star className="h-3.5 w-3.5" aria-hidden="true" />
@@ -572,7 +640,7 @@ export function CaseDetailView({
                       type="checkbox"
                       checked={resolvedConfirmed}
                       onChange={(e) => setResolvedConfirmed(e.target.checked)}
-                      className="accent-quorum-navy"
+                      className="accent-quorum-blue"
                     />
                     <span>I confirm this action resolved my issue cleanly.</span>
                   </label>
@@ -587,14 +655,14 @@ export function CaseDetailView({
                       value={feedbackComment}
                       onChange={(e) => setFeedbackComment(e.target.value)}
                       placeholder="Share anything we should know..."
-                      className="w-full rounded-md border border-quorum-border px-3 py-1.5 text-sm focus:border-quorum-navy focus:outline-none"
+                      className="w-full rounded-lg border border-quorum-border bg-quorum-surface px-3 py-1.5 text-sm focus:border-quorum-blue focus:outline-none"
                     />
                   </div>
 
                   <button
                     type="submit"
                     disabled={submittingFeedback}
-                    className="rounded-md bg-quorum-navy px-4 py-1.5 text-xs font-semibold text-white hover:bg-quorum-navyHover disabled:opacity-60"
+                    className="rounded-lg bg-quorum-blue px-4 py-1.5 text-xs font-semibold text-white hover:bg-quorum-blueHover disabled:opacity-60"
                   >
                     {submittingFeedback ? 'Submitting...' : 'Submit Feedback'}
                   </button>
@@ -616,12 +684,12 @@ export function CaseDetailView({
                     value={reopenReason}
                     onChange={(e) => setReopenReason(e.target.value)}
                     placeholder="Explain what remains unresolved so Quorum can re-investigate..."
-                    className="w-full rounded-md border border-quorum-border px-3 py-2 text-sm focus:border-quorum-navy focus:outline-none"
+                    className="w-full rounded-lg border border-quorum-border bg-quorum-surface px-3 py-2 text-sm focus:border-quorum-blue focus:outline-none"
                   />
                   <button
                     type="submit"
                     disabled={reopening}
-                    className="inline-flex items-center gap-1.5 rounded-md border border-quorum-navy bg-white px-3.5 py-1.5 text-xs font-semibold text-quorum-navy hover:bg-quorum-navySoft disabled:opacity-60"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-quorum-blue bg-quorum-surface px-3.5 py-1.5 text-xs font-semibold text-quorum-blue hover:bg-quorum-blueSoft disabled:opacity-60"
                   >
                     <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>{reopening ? 'Reopening...' : 'Confirm Reopen Case'}</span>
@@ -635,7 +703,7 @@ export function CaseDetailView({
         <aside className="space-y-6 lg:col-span-4">
           <section
             data-testid="live-timeline-card"
-            className="rounded-xl border border-quorum-border bg-white p-5"
+            className="rounded-xl border border-quorum-border bg-quorum-surface p-5 shadow-card"
           >
             <div className="mb-4 flex items-center gap-2 border-b border-quorum-border pb-3">
               <ShieldCheck className="h-4 w-4 text-quorum-gold" aria-hidden="true" />
@@ -649,12 +717,12 @@ export function CaseDetailView({
                 {detail.timeline.map((step) => (
                   <li key={step.step_id} className="relative pl-5">
                     <span
-                      className="absolute left-0 top-1.5 h-2.5 w-2.5 rounded-full border-2 border-quorum-navy bg-quorum-gold"
+                      className="absolute left-0 top-1.5 h-2.5 w-2.5 rounded-full border-2 border-quorum-blue bg-quorum-gold"
                       aria-hidden="true"
                     />
                     <div className="text-xs font-semibold text-quorum-navy">{step.title}</div>
                     <p className="mt-0.5 text-xs text-quorum-muted">{step.detail}</p>
-                    <time className="mt-0.5 block text-[11px] text-slate-400 tabular-nums">
+                    <time className="mt-0.5 block text-[11px] text-quorum-muted/80 tabular-nums">
                       {formatDateTime(step.timestamp)}
                     </time>
                   </li>
@@ -664,7 +732,7 @@ export function CaseDetailView({
           </section>
 
           {detail.order && (
-            <section className="rounded-xl border border-quorum-border bg-white p-5 text-xs space-y-3">
+            <section className="rounded-xl border border-quorum-border bg-quorum-surface p-5 text-xs shadow-card space-y-3">
               <div className="flex items-center justify-between border-b border-quorum-border pb-2.5">
                 <h2 className="text-sm font-semibold text-quorum-navy tabular-nums">
                   Order {detail.order.order_id}
@@ -688,7 +756,7 @@ export function CaseDetailView({
               </ul>
 
               {detail.order.shipment && (
-                <div className="rounded-md border border-quorum-border bg-quorum-canvas p-2.5">
+                <div className="rounded-lg border border-quorum-border bg-quorum-canvas p-2.5">
                   <div className="font-semibold text-quorum-navy">
                     Shipment {detail.order.shipment.tracking_id}
                   </div>
@@ -699,7 +767,7 @@ export function CaseDetailView({
               )}
 
               {detail.order.replacements.length > 0 && (
-                <div className="rounded-md border border-emerald-200 bg-emerald-50 p-2.5 text-emerald-900">
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-2.5 text-emerald-900 dark:border-emerald-500/35 dark:bg-emerald-950/60 dark:text-emerald-200">
                   <div className="font-semibold">
                     Replacement {detail.order.replacements[0].replacement_id}
                   </div>

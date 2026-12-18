@@ -11,13 +11,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from quorum_api import db as api_db
 from quorum_api.config import settings
 from quorum_api.db import dispose_db_engine
+from quorum_api.demo_showcase import seed_demo_showcase_cases
 from quorum_api.errors import register_exception_handlers
 from quorum_api.knowledge import seed_synthetic_kb_pack
 from quorum_api.logging import configure_logging
 from quorum_api.middleware import CorrelationIdMiddleware, get_active_in_flight_requests
 from quorum_api.orchestrator.checkpointer import reset_checkpointer
 from quorum_api.sandbox_seed import seed_sandbox_data
-from quorum_api.security.seed import seed_security_directory
+from quorum_api.security.seed import seed_dev_demo_accounts, seed_security_directory
 from quorum_api.security_db import TenantRecord
 from quorum_api.routes_health import router as health_router
 from quorum_api.routes_intake import router as intake_router
@@ -57,6 +58,8 @@ def create_app() -> FastAPI:
                         seed_security_directory(db)
                         seed_sandbox_data(db, tenant_id=settings.quorum_sandbox_default_tenant)
                         seed_synthetic_kb_pack(db, tenant_id=settings.quorum_sandbox_default_tenant)
+                        seed_demo_showcase_cases(db, tenant_id=settings.quorum_sandbox_default_tenant)
+                    seed_dev_demo_accounts(db, tenant_id=settings.quorum_sandbox_default_tenant)
             except Exception:
                 # Non-fatal before initial migrations run (e.g., Alembic CLI/inspection)
                 pass

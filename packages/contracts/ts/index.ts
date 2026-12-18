@@ -68,6 +68,7 @@ export interface QuorumEventEnvelope {
   payload: Record<string, unknown>;
 }
 
+export * from './evaluation';
 export * from './sandbox';
 export * from './intake';
 export * from './integrations';

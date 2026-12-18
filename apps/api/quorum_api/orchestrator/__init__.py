@@ -9,6 +9,8 @@ from quorum_api.orchestrator.graph import (
 )
 from quorum_api.orchestrator.llm_gateway import (
     LLMGateway,
+    get_agent_model,
+    get_agent_model_assignments,
     get_llm_gateway,
     get_model_availability,
     has_provider_credentials,
@@ -22,6 +24,8 @@ __all__ = [
     "compute_initial_state",
     "default_deadline",
     "extract_pending_interrupt",
+    "get_agent_model",
+    "get_agent_model_assignments",
     "get_checkpointer",
     "get_llm_gateway",
     "get_model_availability",

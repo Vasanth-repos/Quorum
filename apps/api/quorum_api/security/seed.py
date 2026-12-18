@@ -63,3 +63,82 @@ def seed_security_directory(db: Session, *, default_password: str = "QuorumDev!2
         db.add(TenantMembershipRecord(tenant_id=tid, user_id=uid, role=role))
     db.commit()
     return {"tenants": len(tenants), "users": len(users)}
+
+
+DEV_DEMO_ACCOUNT_SPECS: dict[str, tuple[str, str, str, str, str, str | None]] = {
+    "customer": (
+        "USR-DEMO-CUST",
+        "sub-demo-customer",
+        "demo.customer@quorum.local",
+        "Demo Customer (Priya Nair)",
+        "customer",
+        "CUST-1001",
+    ),
+    "supervisor": (
+        "USR-DEMO-SUP",
+        "sub-demo-supervisor",
+        "demo.supervisor@quorum.local",
+        "Demo Supervisor",
+        "supervisor",
+        None,
+    ),
+    "tenant_admin": (
+        "USR-DEMO-ADMIN",
+        "sub-demo-admin",
+        "demo.admin@quorum.local",
+        "Demo Admin",
+        "tenant_admin",
+        None,
+    ),
+}
+
+
+def seed_dev_demo_accounts(
+    db: Session,
+    *,
+    tenant_id: str | None = None,
+    default_password: str = "QuorumDev!2026",
+) -> dict[str, int]:
+    """Seed separate development-only demo accounts for Customer, Supervisor, and Admin."""
+    if settings.quorum_env.lower().strip() != "development" or not settings.quorum_sandbox_enabled:
+        return {"seeded": 0}
+
+    tid = tenant_id or settings.quorum_sandbox_default_tenant
+    tenant = db.query(TenantRecord).filter(TenantRecord.tenant_id == tid).first()
+    if tenant is None or tenant.status != "ACTIVE":
+        return {"seeded": 0}
+
+    pw_hash = hash_password(default_password)
+    created = 0
+    for uid, sub, email, full_name, role, cust_id in DEV_DEMO_ACCOUNT_SPECS.values():
+        user = db.query(UserAccountRecord).filter(UserAccountRecord.user_id == uid).first()
+        if user is None:
+            user = UserAccountRecord(
+                user_id=uid,
+                subject=sub,
+                email=email,
+                full_name=full_name,
+                password_hash=pw_hash,
+                linked_customer_id=cust_id,
+                is_active=True,
+            )
+            db.add(user)
+            db.flush()
+            created += 1
+
+        membership = (
+            db.query(TenantMembershipRecord)
+            .filter(
+                TenantMembershipRecord.tenant_id == tid,
+                TenantMembershipRecord.user_id == uid,
+            )
+            .first()
+        )
+        if membership is None:
+            db.add(TenantMembershipRecord(tenant_id=tid, user_id=uid, role=role))
+            db.flush()
+            created += 1
+
+    if created > 0:
+        db.commit()
+    return {"seeded": created}

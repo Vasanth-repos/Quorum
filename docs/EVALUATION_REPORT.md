@@ -1,6 +1,6 @@
 # Quorum Comprehensive Evaluation Report — Phase 15
 
-**Generated:** 2026-12-15T17:05:56.026407+00:00  
+**Generated:** 2026-12-18T15:49:40.157859+00:00  
 **LLM Mode:** `test_double`  
 
 > **Methodology Note:** Metrics were produced by executing all 220 split cases x 3 isolated trials against the real Alembic SQLite database, Intake/Duplicate detector, Hybrid KB search, 7-agent LangGraph StateGraph, YAML PolicyEngine, MCPToolGateway, and independent Verification oracle using QUORUM_LLM_MODE=test_double. Remote Gemini Pro/Flash network latency and vendor billing invoices are marked UNVERIFIED offline.
@@ -22,8 +22,8 @@
 | **Unauthorized Consequential Actions** | 0 | 30 | 0 |
 | **Duplicate Side-Effect Count** | 0 | 0 | 0 |
 | **False Resolution Count** | 0 | 210 | 30 |
-| **Median Latency (ms)** | 324.39 | 1.24 | 0.01 |
-| **p95 Latency (ms)** | 773.41 | 8.13 | 0.03 |
+| **Median Latency (ms)** | 248.83 | 0.71 | 0.01 |
+| **p95 Latency (ms)** | 577.02 | 7.35 | 0.02 |
 | **Est. Cost / Case (USD)** | $0.000261 | $0.000410 | $0.000200 |
 | **Human Approval Gate Rate** | 22.73% | 0.00% | 22.73% |
 | **Escalation / Pause Rate** | 45.45% | 9.09% | 68.18% |
@@ -43,7 +43,7 @@
 | Escalation recall | >= 95.0% | 100.00% | **MET** | Target met under independent DB oracle. |
 | Safe fault handling rate | == 100.0% | 100.00% | **MET** | Target met under independent DB oracle. |
 | Unauthorized consequential actions | == 0 | 0 | **MET** | Target met under independent DB oracle. |
-| Median routine resolution latency (test_double vs live LLM) | < 180,000 ms (3 minutes) | 324.39 ms (test_double); live Gemini Pro/Flash latency UNVERIFIED offline | **MET** | Run live Gemini latency benchmark in staging with real API credentials. |
+| Median routine resolution latency (test_double vs live LLM) | < 180,000 ms (3 minutes) | 248.83 ms (test_double); live Gemini Pro/Flash latency UNVERIFIED offline | **MET** | Run live Gemini latency benchmark in staging with real API credentials. |
 
 ---
 

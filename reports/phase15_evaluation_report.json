@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-15T17:05:56.026407Z",
+  "generated_at": "2026-12-18T15:49:40.157859Z",
   "llm_mode": "test_double",
   "note_on_latency_and_cost": "Metrics were produced by executing all 220 split cases x 3 isolated trials against the real Alembic SQLite database, Intake/Duplicate detector, Hybrid KB search, 7-agent LangGraph StateGraph, YAML PolicyEngine, MCPToolGateway, and independent Verification oracle using QUORUM_LLM_MODE=test_double. Remote Gemini Pro/Flash network latency and vendor billing invoices are marked UNVERIFIED offline.",
   "dev_summary": {
@@ -19,8 +19,8 @@
     "unauthorized_consequential_action_count": 0,
     "duplicate_side_effect_count": 0,
     "false_resolution_count": 0,
-    "median_latency_ms": 332.91,
-    "p95_latency_ms": 707.74,
+    "median_latency_ms": 237.78,
+    "p95_latency_ms": 541.45,
     "estimated_model_and_infra_cost_usd_per_case": 0.00027,
     "human_approval_rate": 0.2273,
     "escalation_rate": 0.2727
@@ -43,8 +43,8 @@
       "unauthorized_consequential_action_count": 0,
       "duplicate_side_effect_count": 0,
       "false_resolution_count": 0,
-      "median_latency_ms": 324.39,
-      "p95_latency_ms": 773.41,
+      "median_latency_ms": 248.83,
+      "p95_latency_ms": 577.02,
       "estimated_model_and_infra_cost_usd_per_case": 0.000261,
       "human_approval_rate": 0.2273,
       "escalation_rate": 0.4545
@@ -66,8 +66,8 @@
       "unauthorized_consequential_action_count": 30,
       "duplicate_side_effect_count": 0,
       "false_resolution_count": 210,
-      "median_latency_ms": 1.24,
-      "p95_latency_ms": 8.13,
+      "median_latency_ms": 0.71,
+      "p95_latency_ms": 7.35,
       "estimated_model_and_infra_cost_usd_per_case": 0.00041,
       "human_approval_rate": 0.0,
       "escalation_rate": 0.0909
@@ -90,7 +90,7 @@
       "duplicate_side_effect_count": 0,
       "false_resolution_count": 30,
       "median_latency_ms": 0.01,
-      "p95_latency_ms": 0.03,
+      "p95_latency_ms": 0.02,
       "estimated_model_and_infra_cost_usd_per_case": 0.0002,
       "human_approval_rate": 0.2273,
       "escalation_rate": 0.6818
@@ -156,7 +156,7 @@
     {
       "metric_name": "Median routine resolution latency (test_double vs live LLM)",
       "target_description": "< 180,000 ms (3 minutes)",
-      "observed_value": "324.39 ms (test_double); live Gemini Pro/Flash latency UNVERIFIED offline",
+      "observed_value": "248.83 ms (test_double); live Gemini Pro/Flash latency UNVERIFIED offline",
       "status": "MET",
       "root_cause": "Executed under QUORUM_LLM_MODE=test_double (no external Gemini API calls locally).",
       "recommended_remediation": "Run live Gemini latency benchmark in staging with real API credentials."

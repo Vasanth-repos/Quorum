@@ -4,15 +4,17 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '../../lib/utils';
 
 const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-2 rounded-md text-xs font-semibold transition-colors disabled:pointer-events-none disabled:opacity-50',
+  'inline-flex items-center justify-center gap-2 rounded-lg text-xs font-semibold transition-all duration-150 disabled:pointer-events-none disabled:opacity-50',
   {
     variants: {
       variant: {
-        default: 'bg-quorum-navy text-white hover:bg-quorum-navyHover',
-        outline: 'border border-quorum-border bg-white text-quorum-navy hover:bg-slate-50',
-        gold: 'border border-quorum-goldBorder bg-quorum-goldSoft text-quorum-navy hover:bg-amber-100',
-        destructive: 'border border-rose-300 bg-rose-600 text-white hover:bg-rose-700',
-        ghost: 'text-quorum-muted hover:bg-slate-100 hover:text-quorum-navy',
+        default: 'bg-quorum-blue text-white shadow-sm hover:bg-quorum-blueHover',
+        outline:
+          'border border-quorum-border bg-quorum-surface text-quorum-ink hover:bg-quorum-elevated',
+        gold: 'border border-amber-300/70 bg-amber-50 text-amber-900 hover:bg-amber-100 dark:border-amber-500/40 dark:bg-amber-950/60 dark:text-amber-200 dark:hover:bg-amber-900/60',
+        destructive:
+          'border border-rose-500/40 bg-rose-600 text-white shadow-sm hover:bg-rose-700',
+        ghost: 'text-quorum-muted hover:bg-quorum-elevated hover:text-quorum-ink',
       },
       size: {
         default: 'px-3.5 py-2',
@@ -45,7 +47,10 @@ export const Card = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDi
   ({ className, ...props }, ref) => (
     <div
       ref={ref}
-      className={cn('rounded-xl border border-quorum-border bg-white shadow-sm', className)}
+      className={cn(
+        'rounded-xl border border-quorum-border bg-quorum-surface text-quorum-ink shadow-card transition-colors',
+        className
+      )}
       {...props}
     />
   )
@@ -60,16 +65,16 @@ export const Badge = React.forwardRef<
 >(({ className, tone = 'neutral', ...props }, ref) => {
   const toneCls =
     tone === 'navy'
-      ? 'border-quorum-navy/25 bg-quorum-navySoft text-quorum-navy'
+      ? 'border-blue-200 bg-blue-50 text-blue-800 dark:border-zinc-700 dark:bg-zinc-800/80 dark:text-zinc-200'
       : tone === 'gold'
-        ? 'border-quorum-goldBorder bg-quorum-goldSoft text-amber-900'
+        ? 'border-amber-300/70 bg-amber-50 text-amber-900 dark:border-amber-500/35 dark:bg-amber-950/60 dark:text-amber-200'
         : tone === 'success'
-          ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+          ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-500/35 dark:bg-emerald-950/60 dark:text-emerald-200'
           : tone === 'danger'
-            ? 'border-rose-200 bg-rose-50 text-rose-800'
+            ? 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-500/35 dark:bg-rose-950/60 dark:text-rose-200'
             : tone === 'warn'
-              ? 'border-amber-300 bg-amber-50 text-amber-900'
-              : 'border-quorum-border bg-slate-50 text-quorum-muted';
+              ? 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-500/35 dark:bg-amber-950/60 dark:text-amber-200'
+              : 'border-quorum-border bg-quorum-elevated text-quorum-muted';
   return (
     <span
       ref={ref}

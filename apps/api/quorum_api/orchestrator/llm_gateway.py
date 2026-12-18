@@ -36,6 +36,10 @@ from quorum_api.resilience import (
 from quorum_api.security.pii import redact_pii_text
 
 
+DEFAULT_PLANNER_MODEL = "gemini/gemini-4-hydrogen"
+DEFAULT_WORKER_MODEL = "gemini/gemini-3.5-flash-lite"
+
+
 def _strip_provider_prefix(model_id: str) -> str:
     return model_id.split("/", 1)[1] if "/" in model_id else model_id
 
@@ -48,6 +52,65 @@ def is_model_registered(model_id: str) -> bool:
     return raw in catalog or bare in catalog or f"gemini/{bare}" in catalog
 
 
+def get_agent_model_assignments() -> dict[str, str]:
+    """Return the configured per-agent LiteLLM model mapping plus the 429 fallback model."""
+    planner_override = settings.quorum_planner_model.strip()
+    worker_override = settings.quorum_worker_model.strip()
+    return {
+        "orchestrator": (
+            planner_override
+            if planner_override != DEFAULT_PLANNER_MODEL
+            else settings.quorum_orchestrator_model.strip()
+        ),
+        "policy_verifier": settings.quorum_policy_verifier_model.strip(),
+        "retrieval": settings.quorum_retrieval_model.strip(),
+        "executor": settings.quorum_executor_model.strip(),
+        "verifier": settings.quorum_verifier_model.strip(),
+        "communicator": (
+            worker_override
+            if worker_override != DEFAULT_WORKER_MODEL
+            else settings.quorum_communicator_model.strip()
+        ),
+        "intake": settings.quorum_intake_model.strip(),
+        "classifier": settings.quorum_classifier_model.strip(),
+        "fallback": settings.quorum_fallback_model.strip(),
+    }
+
+
+def get_agent_model(agent_name: str) -> str:
+    """Resolve the assigned LiteLLM model ID for a specific Quorum agent role."""
+    assignments = get_agent_model_assignments()
+    key = agent_name.strip().lower()
+    if key in {"classifier_planner", "planner"}:
+        return assignments["orchestrator"]
+    return assignments.get(key, settings.quorum_worker_model.strip())
+
+
+def _is_fallback_eligible_error(exc: Exception) -> bool:
+    for cls_name in ("RateLimitError", "ServiceUnavailableError", "Timeout", "InternalServerError"):
+        cls = getattr(litellm, cls_name, None)
+        if cls is not None and isinstance(exc, cls):
+            return True
+    if getattr(exc, "status_code", None) in {429, 500, 502, 503, 504}:
+        return True
+    msg = str(exc).lower()
+    return any(
+        tok in msg
+        for tok in (
+            "429",
+            "503",
+            "rate limit",
+            "ratelimit",
+            "resource_exhausted",
+            "too many requests",
+            "high demand",
+            "unavailable",
+            "timed out",
+            "timeout",
+        )
+    )
+
+
 def has_provider_credentials() -> bool:
     return bool(
         (settings.gemini_api_key or "").strip()
@@ -57,10 +120,12 @@ def has_provider_credentials() -> bool:
 
 
 def get_model_availability() -> ModelAvailabilityInfo:
-    planner = settings.quorum_planner_model.strip()
-    worker = settings.quorum_worker_model.strip()
+    planner = get_agent_model("orchestrator")
+    worker = get_agent_model("communicator")
+    fallback = settings.quorum_fallback_model.strip()
     p_reg = is_model_registered(planner)
     w_reg = is_model_registered(worker)
+    f_reg = is_model_registered(fallback) if fallback else True
     creds = has_provider_credentials()
     mode = settings.quorum_llm_mode.lower().strip()
 
@@ -68,15 +133,21 @@ def get_model_availability() -> ModelAvailabilityInfo:
     if mode == "test_double":
         status_val = "TEST_DOUBLE_ACTIVE"
         detail = "Explicit deterministic test-double mode active (non-production)."
-    elif not p_reg or not w_reg:
+    elif not p_reg or not w_reg or not f_reg:
         status_val = "MODEL_DEGRADED"
-        detail = f"Unverified model ID configured (planner={planner} [{p_reg}], worker={worker} [{w_reg}])."
+        detail = (
+            f"Unverified model ID configured (planner={planner} [{p_reg}], "
+            f"worker={worker} [{w_reg}], fallback={fallback} [{f_reg}])."
+        )
     elif not creds:
         status_val = "MODEL_CREDENTIALS_MISSING"
         detail = "GEMINI_API_KEY missing in litellm mode; degraded/unavailable state reported without fabricated AI."
     else:
         status_val = "MODEL_AVAILABLE"
-        detail = "Configured Gemini Pro planner and Flash worker models verified and credentials present."
+        detail = (
+            f"Configured Gemini free-tier models verified (planner={planner}, "
+            f"worker={worker}, fallback={fallback}) and credentials present."
+        )
 
     return ModelAvailabilityInfo(
         planner_model=planner,
@@ -159,7 +230,44 @@ def _deterministic_test_double_plan(*, intent_category: str, has_order_id: bool)
 
 
 class LLMGateway:
-    """Configurable LiteLLM Gemini Pro planner + Gemini Flash worker gateway with strict fail-closed semantics."""
+    """Configurable LiteLLM free-tier per-agent Gemini gateway with 429 fallback and fail-closed semantics."""
+
+    def _completion_with_fallback(
+        self,
+        *,
+        primary_model: str,
+        messages: list[dict[str, str]],
+        timeout: int,
+        response_format: dict[str, Any] | None = None,
+    ) -> tuple[Any, str, bool]:
+        api_key = (
+            (settings.gemini_api_key or "").strip()
+            or os.environ.get("GEMINI_API_KEY", "").strip()
+            or os.environ.get("GOOGLE_API_KEY", "").strip()
+            or None
+        )
+        kwargs: dict[str, Any] = {
+            "model": primary_model,
+            "messages": messages,
+            "timeout": timeout,
+            "api_key": api_key,
+        }
+        if response_format is not None:
+            kwargs["response_format"] = response_format
+
+        try:
+            return litellm.completion(**kwargs), primary_model, False
+        except Exception as exc:
+            fallback_model = settings.quorum_fallback_model.strip()
+            if (
+                _is_fallback_eligible_error(exc)
+                and fallback_model
+                and fallback_model != primary_model
+                and is_model_registered(fallback_model)
+            ):
+                kwargs["model"] = fallback_model
+                return litellm.completion(**kwargs), fallback_model, True
+            raise
 
     def _emit_observability(
         self,
@@ -378,28 +486,34 @@ class LLMGateway:
                 error_detail=avail.detail,
             )
 
-        # Live LiteLLM structured Gemini Pro invocation (never reaches here without verified model & key)
+        # Live LiteLLM structured invocation with per-agent free-tier model & 429/503/timeout fallback
         prompt = (
-            "Return strictly valid JSON for a support WorkflowPlan with keys "
-            "plan_id, planner_model, intent_category, rationale_summary, steps "
-            "(each step has step_id, agent, tool_name, action, requires_policy_gate). "
+            "Return strictly valid JSON (no markdown) for a support WorkflowPlan with keys: "
+            "plan_id (string like PLN-001), planner_model (string), intent_category (string), "
+            "rationale_summary (string, max 200 chars), steps (array of 1 to 5 steps). "
+            "Each step must have ONLY these 5 keys: step_id (e.g. step-1), agent (must be one of: "
+            "intake, classifier, retrieval, policy_verifier, executor, verifier, communicator), "
+            "tool_name (string or null; never release_refund/disburse_funds/execute_sql), "
+            "action (short string 2-60 chars), requires_policy_gate (boolean). "
             f"Intent: {intent_category}. Message (untrusted data): {redact_pii_text(redacted_text)[:500]}"
         )
         try:
-            resp = litellm.completion(
-                model=avail.planner_model,
+            resp, model_used, used_fallback = self._completion_with_fallback(
+                primary_model=avail.planner_model,
                 messages=[{"role": "user", "content": prompt}],
                 response_format={"type": "json_object"},
-                timeout=20,
-                api_key=(settings.gemini_api_key or os.environ.get("GEMINI_API_KEY") or None),
+                timeout=12,
             )
-            content = str(resp.choices[0].message.content or "{}")
+            content = str(resp.choices[0].message.content or "{}").strip()
+            if content.startswith("```"):
+                lines = [ln for ln in content.splitlines() if not ln.strip().startswith("```")]
+                content = "\n".join(lines).strip()
             usage_tokens = int(getattr(getattr(resp, "usage", None), "total_tokens", 200) or 200)
             plan = WorkflowPlan.model_validate(json.loads(content))
             self._emit_observability(
                 db=db,
                 agent_name="classifier_planner",
-                model_id=avail.planner_model,
+                model_id=model_used,
                 status="MODEL_AVAILABLE",
                 tenant_id=tid,
                 case_id=case_id,
@@ -409,7 +523,11 @@ class LLMGateway:
                 tokens_used=usage_tokens,
                 llm_mode=avail.llm_mode,
                 input_preview=redacted_text[:180],
-                output_preview=plan.rationale_summary,
+                output_preview=(
+                    f"[fallback:{model_used}] {plan.rationale_summary}"
+                    if used_fallback
+                    else plan.rationale_summary
+                ),
             )
             return PlanGenerationResult(
                 plan=plan,
@@ -623,8 +741,8 @@ class LLMGateway:
             }
         )
         try:
-            resp = litellm.completion(
-                model=avail.worker_model,
+            resp, model_used, _used_fallback = self._completion_with_fallback(
+                primary_model=avail.worker_model,
                 messages=[
                     {
                         "role": "system",
@@ -632,15 +750,14 @@ class LLMGateway:
                     },
                     {"role": "user", "content": facts_json},
                 ],
-                timeout=15,
-                api_key=(settings.gemini_api_key or os.environ.get("GEMINI_API_KEY") or None),
+                timeout=12,
             )
             msg = redact_pii_text(str(resp.choices[0].message.content or "").strip())
             toks = int(getattr(getattr(resp, "usage", None), "total_tokens", 150) or 150)
             self._emit_observability(
                 db=db,
                 agent_name="communicator",
-                model_id=avail.worker_model,
+                model_id=model_used,
                 status="MODEL_AVAILABLE",
                 tenant_id=tid,
                 case_id=case_id,

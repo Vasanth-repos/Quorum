@@ -1,0 +1,61 @@
+# Quorum LiteLLM Free-Tier Per-Agent Router Configuration
+# All models below are free-tier Gemini models (paid-only Neon, Carbon, and 3.1 Pro are excluded).
+# Rate limits apply per model and per Google Cloud project.
+
+model_list:
+  - model_name: orchestrator
+    litellm_params:
+      model: gemini/gemini-4-hydrogen
+      api_key: os.environ/GEMINI_API_KEY
+
+  - model_name: policy_verifier
+    litellm_params:
+      model: gemini/gemini-4-hydrogen
+      api_key: os.environ/GEMINI_API_KEY
+
+  - model_name: retrieval
+    litellm_params:
+      model: gemini/gemini-3.8-flash
+      api_key: os.environ/GEMINI_API_KEY
+
+  - model_name: executor
+    litellm_params:
+      model: gemini/gemini-3.8-flash
+      api_key: os.environ/GEMINI_API_KEY
+
+  - model_name: verifier
+    litellm_params:
+      model: gemini/gemini-3.8-flash
+      api_key: os.environ/GEMINI_API_KEY
+
+  - model_name: communicator
+    litellm_params:
+      model: gemini/gemini-3.5-flash-lite
+      api_key: os.environ/GEMINI_API_KEY
+
+  - model_name: intake
+    litellm_params:
+      model: gemini/gemini-3.5-flash-lite
+      api_key: os.environ/GEMINI_API_KEY
+
+  - model_name: classifier
+    litellm_params:
+      model: gemini/gemini-3.5-flash-lite
+      api_key: os.environ/GEMINI_API_KEY
+
+  - model_name: fallback
+    litellm_params:
+      model: gemini/gemini-3.1-flash-lite
+      api_key: os.environ/GEMINI_API_KEY
+
+router_settings:
+  fallbacks:
+    - orchestrator: [fallback]
+    - policy_verifier: [fallback]
+    - retrieval: [fallback]
+    - executor: [fallback]
+    - verifier: [fallback]
+    - communicator: [fallback]
+    - intake: [fallback]
+    - classifier: [fallback]
+  num_retries: 1

@@ -1,6 +1,7 @@
 import type {
   AuditCheckpointOut,
   AuditLedgerExportOut,
+  BenchmarkReportOut,
   ChaosSwitchboardOut,
   ChaosToggleRequest,
   ConnectorConfigOut,
@@ -8,9 +9,13 @@ import type {
   ConnectorReconcileOut,
   ConnectorSyncRunOut,
   ConnectorUpsertRequest,
+  CustomerRegisterRequest,
   DeadLetterOut,
+  DemoOptionsOut,
+  DemoRoleKey,
   DependencyHealth,
   ErrorResponse,
+  ForgotPasswordResponse,
   IncidentRecordOut,
   LangfuseTraceSummaryOut,
   LedgerIntegrityReport,
@@ -49,6 +54,7 @@ import type {
   ResilienceStatusOut,
   SessionPrincipalOut,
   SystemInfoResponse,
+  TenantOptionOut,
   WebhookEventLogOut,
   WorkerJobCreateRequest,
   WorkerJobStatusResponse,
@@ -88,6 +94,14 @@ export function getStoredTenantId(): string {
     return window.sessionStorage.getItem(TENANT_STORAGE_KEY) || 'sandbox-default';
   } catch {
     return 'sandbox-default';
+  }
+}
+
+export function setStoredTenantId(tenantId: string): void {
+  try {
+    if (tenantId) window.sessionStorage.setItem(TENANT_STORAGE_KEY, tenantId);
+  } catch {
+    // Ignore storage unavailable errors
   }
 }
 
@@ -136,6 +150,18 @@ async function request<T>(path: string, options?: RequestInit & { isMultipart?: 
   }
 
   if (!res.ok) {
+    if (
+      res.status === 401 &&
+      !path.startsWith('/api/v1/auth/token') &&
+      !path.startsWith('/api/v1/auth/register') &&
+      !path.startsWith('/api/v1/auth/demo-login')
+    ) {
+      try {
+        window.dispatchEvent(new CustomEvent('quorum:unauthorized'));
+      } catch {
+        // Ignore outside browser DOM
+      }
+    }
     try {
       const body = (await res.json()) as Partial<ErrorResponse> & { detail?: string };
       if (body?.error) {
@@ -192,6 +218,7 @@ export interface Paginated<T> {
 
 export const opsApi = {
   getOverview: () => request<OpsOverviewMetricsOut>('/api/v1/ops/overview'),
+  getEvaluationSummary: () => request<BenchmarkReportOut>('/api/v1/ops/evaluation-summary'),
   listTickets: (params: {
     q?: string;
     status?: string;
@@ -339,7 +366,30 @@ export const authApi = {
   login: async (username: string, password: string, tenant_id = 'sandbox-default'): Promise<OIDCTokenResponse> => {
     const res = await request<OIDCTokenResponse>('/api/v1/auth/token', {
       method: 'POST',
-      body: JSON.stringify({ grant_type: 'password', username, password, tenant_id }),
+      body: JSON.stringify({ grant_type: 'password', username, password, tenant_id, issue_cookie: true }),
+    });
+    setStoredSession(res.access_token, res.tenant_id);
+    return res;
+  },
+  register: async (body: CustomerRegisterRequest): Promise<OIDCTokenResponse> => {
+    const res = await request<OIDCTokenResponse>('/api/v1/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ ...body, issue_cookie: true }),
+    });
+    setStoredSession(res.access_token, res.tenant_id);
+    return res;
+  },
+  listTenants: () => request<TenantOptionOut[]>('/api/v1/auth/tenants'),
+  forgotPassword: (email: string, tenant_id = 'sandbox-default') =>
+    request<ForgotPasswordResponse>('/api/v1/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email, tenant_id }),
+    }),
+  getDemoOptions: () => request<DemoOptionsOut>('/api/v1/auth/demo-options'),
+  demoLogin: async (role: DemoRoleKey, tenant_id = 'sandbox-default'): Promise<OIDCTokenResponse> => {
+    const res = await request<OIDCTokenResponse>('/api/v1/auth/demo-login', {
+      method: 'POST',
+      body: JSON.stringify({ role, tenant_id, issue_cookie: true }),
     });
     setStoredSession(res.access_token, res.tenant_id);
     return res;

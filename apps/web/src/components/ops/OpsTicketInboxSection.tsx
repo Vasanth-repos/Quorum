@@ -93,7 +93,7 @@ export function OpsTicketInboxSection({
                       Ticket {esc.ticket_id} · Customer {esc.customer_id || 'Unknown'} · Order {esc.order_id || '—'} · Assigned: {esc.assigned_to_user_id || 'Unassigned'}
                     </p>
                     {esc.incident_summary && (
-                      <p className="mt-2 flex items-center gap-1.5 text-xs text-rose-800">
+                      <p className="mt-2 flex items-center gap-1.5 text-xs text-rose-800 dark:text-rose-300">
                         <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                         <span>
                           Incident {esc.incident_id}: {esc.incident_summary}
@@ -108,7 +108,7 @@ export function OpsTicketInboxSection({
                         aria-label={`Assign operator for ${esc.ticket_id}`}
                         value={assigneeByTicket[esc.ticket_id] ?? esc.assigned_to_user_id ?? assignableStaff[0]?.user_id ?? ''}
                         onChange={(e) => setAssigneeByTicket((p) => ({ ...p, [esc.ticket_id]: e.target.value }))}
-                        className="rounded-md border border-quorum-border bg-white px-2.5 py-1.5 text-xs"
+                        className="rounded-md border border-quorum-border bg-quorum-surface px-2.5 py-1.5 text-xs text-quorum-ink"
                       >
                         {assignableStaff.map((u) => (
                           <option key={u.user_id} value={u.user_id}>
@@ -187,7 +187,7 @@ export function OpsTicketInboxSection({
           aria-label="Filter inbox by status"
           value={statusFilter}
           onChange={(e) => onStatusFilterChange(e.target.value)}
-          className="rounded-md border border-quorum-border bg-white px-3 py-1.5 text-sm"
+          className="rounded-md border border-quorum-border bg-quorum-surface px-3 py-1.5 text-sm text-quorum-ink"
         >
           <option value="">All Statuses</option>
           <option value="INVESTIGATING">Investigating</option>
@@ -217,7 +217,7 @@ export function OpsTicketInboxSection({
               {tickets.map((t) => {
                 const st = getStatusPresentation(t.workflow_status || t.status);
                 return (
-                  <tr key={t.ticket_id} className="hover:bg-slate-50">
+                  <tr key={t.ticket_id} className="hover:bg-quorum-elevated/60">
                     <td className="py-2.5 pr-3">
                       <button
                         type="button"
